@@ -1,63 +1,315 @@
 <!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AutoReply Nuvem</title>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b1014"><meta name="robots" content="noindex">
+<title>AutoReply · Meu servidor</title>
+<link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22AutoReply%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%230b1014%22%2C%22theme_color%22%3A%22%230b1014%22%2C%22start_url%22%3A%22.%2F%22%7D">
 <style>
-:root{--bg:#0b1014;--card:#141b21;--line:#22303a;--fg:#e8eef2;--mut:#8aa0ad;--acc:#25d366;--warn:#f5b301;--bad:#ff5d5d}
-*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg)}
-main{max-width:860px;margin:0 auto;padding:20px 16px 60px}h1{font-size:22px;margin:4px 0 18px;display:flex;gap:10px;align-items:center}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin:0 0 14px}
-.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.grow{flex:1}
-input,button{font:inherit;border-radius:12px;border:1px solid var(--line);background:#0f151a;color:var(--fg);padding:11px 14px}
-button{background:var(--acc);color:#04210f;border:0;font-weight:650;cursor:pointer}button.sec{background:#1f2a32;color:var(--fg)}button.bad{background:#3a1a1a;color:#ffb3b3}
-.dot{width:12px;height:12px;border-radius:50%;background:var(--mut);display:inline-block;box-shadow:0 0 0 4px #ffffff10}
-.dot.on{background:var(--acc);box-shadow:0 0 14px var(--acc)}.dot.qr{background:var(--warn)}
-.big{font-size:19px;font-weight:700}.mut{color:var(--mut);font-size:13px}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.stat{background:#0f151a;border-radius:12px;padding:12px;text-align:center}.stat b{display:block;font-size:22px}
-#qr img{width:260px;height:260px;border-radius:12px;background:#fff;padding:8px}.code{font:700 30px ui-monospace,monospace;letter-spacing:3px;color:var(--acc)}
-.lead{border-top:1px solid var(--line);padding:10px 0}.lead:first-child{border:0}pre{white-space:pre-wrap;margin:0;font:12px ui-monospace,monospace;color:var(--mut);max-height:320px;overflow:auto}
-.bubble{background:#1f2c34;border-radius:12px;padding:8px 12px;margin:6px 0;max-width:85%;white-space:pre-wrap}.me{background:#005c4b;margin-left:auto}
-#chat{display:flex;flex-direction:column;max-height:380px;overflow:auto}.hide{display:none}
-@media(max-width:560px){.stats{grid-template-columns:repeat(2,1fr)}}
-</style></head><body><main>
-<h1>☁️ AutoReply Nuvem</h1>
-<div id="login" class="card"><div class="big">Entrar</div><p class="mut">Cole a senha (token) que apareceu no final da instalação.</p>
-<div class="row"><input id="tok" class="grow" placeholder="token" autocomplete="off"><button onclick="saveTok()">Entrar</button></div><p id="lerr" class="mut"></p>
-<button id="claim" class="hide" onclick="claim()">✨ Servidor novo: criar minha senha</button></div>
-<div id="app" class="hide">
- <div class="card"><div class="row"><span id="dot" class="dot"></span><div class="grow"><div id="st" class="big">…</div><div id="sub" class="mut"></div></div>
-  <button id="bot" class="sec" onclick="toggleBot()">…</button></div></div>
- <div id="connect" class="card hide"><div class="big">Conectar o WhatsApp</div>
-  <p class="mut">No celular: WhatsApp → ⋮ → <b>Aparelhos conectados</b> → <b>Conectar aparelho</b>.<br>Use o QR abaixo <b>ou</b> toque em “Conectar com número de telefone” e digite o código.</p>
-  <div class="row" style="align-items:flex-start;gap:24px"><div id="qr"></div>
-  <div class="grow"><div class="mut">Conectar com código (sem QR):</div><div class="row" style="margin-top:8px"><input id="phone" class="grow" placeholder="5511912345678" inputmode="numeric"><button onclick="pair()">Gerar código</button></div><div id="pcode" class="code" style="margin-top:12px"></div></div></div></div>
- <div class="card"><div class="stats"><div class="stat"><b id="s1">0</b><span class="mut">recebidas hoje</span></div><div class="stat"><b id="s2">0</b><span class="mut">enviadas hoje</span></div><div class="stat"><b id="s3">0</b><span class="mut">respostas hoje</span></div><div class="stat"><b id="s4">0</b><span class="mut">contatos</span></div></div></div>
- <div class="card"><div class="big">🧪 Testar</div><p class="mut">Simula um cliente usando a Conversa que está na nuvem.</p><div id="chat"></div>
-  <div class="row" style="margin-top:10px"><input id="tin" class="grow" placeholder="Escreva como se fosse o cliente" onkeydown="if(event.key==='Enter')tsend()"><button onclick="tsend()">Enviar</button><button class="sec" onclick="treset()">Limpar</button></div></div>
- <div class="card"><div class="big">📋 Respostas recebidas</div><div id="leads" class="mut">Nenhuma ainda.</div></div>
- <div class="card"><div class="row"><div class="big grow">📜 Registro</div><button class="bad" onclick="logout()">Desconectar WhatsApp</button></div><pre id="logs"></pre></div>
-</div></main>
+:root{--bg:#0b1014;--card:#121a20;--card2:#0f161b;--line:#1f2c35;--fg:#e9eff3;--mut:#8ea3b0;--acc:#25d366;--acc2:#128c7e;--warn:#f5b301;--bad:#ff6b6b;--bub:#1f2c34;--me:#005c4b}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--acc)}
+.wrap{max-width:900px;margin:0 auto;padding:16px 16px 110px}
+header.top{position:sticky;top:0;z-index:5;background:rgba(11,16,20,.86);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+header.top .in{max-width:900px;margin:0 auto;display:flex;align-items:center;gap:10px;padding:12px 16px}
+.logo{width:34px;height:34px;border-radius:10px;background:var(--acc);display:grid;place-items:center;font-size:19px}
+.brand{font-weight:750;font-size:17px}.grow{flex:1}
+.pill{font-size:12px;padding:5px 10px;border-radius:99px;background:#1b262d;color:var(--mut);display:flex;gap:6px;align-items:center}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--mut)}.dot.on{background:var(--acc);box-shadow:0 0 10px var(--acc)}.dot.wait{background:var(--warn)}.dot.bad{background:var(--bad)}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:6;background:rgba(15,22,27,.96);backdrop-filter:blur(10px);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav.tabs .in{max-width:900px;margin:0 auto;display:flex}
+nav.tabs button{flex:1;background:none;border:0;color:var(--mut);padding:10px 2px 9px;font:600 11.5px system-ui;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer}
+nav.tabs button span{font-size:21px;filter:grayscale(1);opacity:.75}
+nav.tabs button.on{color:var(--acc)}nav.tabs button.on span{filter:none;opacity:1}
+@media(min-width:900px){nav.tabs{top:62px;bottom:auto;left:auto;right:auto;width:100%;background:none;border:0;position:sticky}nav.tabs .in{gap:6px;padding:10px 16px 0}nav.tabs button{flex-direction:row;justify-content:center;font-size:14px;border-radius:12px;padding:10px}nav.tabs button.on{background:#13251d}.wrap{padding-bottom:40px}}
+h1{font-size:24px;margin:8px 0 4px}h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin:26px 4px 10px}
+.sub{color:var(--mut);margin:0 0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin:0 0 12px}
+.card.hero{background:linear-gradient(135deg,#0e3b2e,#0d2a24);border-color:#1d4d3d}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.col{display:flex;flex-direction:column;gap:10px}
+label.f{display:block;font-size:12.5px;color:var(--mut);margin:10px 2px 5px}
+input,textarea,select{width:100%;font:inherit;color:var(--fg);background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:11px 13px;outline:none}
+input:focus,textarea:focus,select:focus{border-color:var(--acc)}
+textarea{min-height:76px;resize:vertical}
+.btn{font:650 15px system-ui;border:0;border-radius:13px;padding:12px 16px;background:var(--acc);color:#04210f;cursor:pointer;display:inline-flex;gap:8px;align-items:center;justify-content:center}
+.btn.big{width:100%;padding:15px;font-size:16px}.btn.sec{background:#1d2a32;color:var(--fg)}.btn.ghost{background:none;color:var(--acc);padding:8px 6px}
+.btn.bad{background:#3a1b1b;color:#ffb4b4}.btn.sm{padding:8px 11px;font-size:13.5px;border-radius:10px}
+.btn:active{transform:scale(.98)}
+.sw{display:flex;align-items:center;gap:12px;padding:8px 0;cursor:pointer}
+.sw input{display:none}.sw i{width:46px;height:27px;border-radius:99px;background:#2a3740;position:relative;flex:none;transition:.2s}
+.sw i:after{content:"";position:absolute;left:3px;top:3px;width:21px;height:21px;border-radius:50%;background:#9fb0ba;transition:.2s}
+.sw input:checked+i{background:var(--acc)}.sw input:checked+i:after{left:22px;background:#04210f}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0}
+.chip{padding:8px 13px;border-radius:99px;border:1px solid var(--line);background:var(--card2);color:var(--fg);cursor:pointer;font-size:13.5px}
+.chip.on{background:#13362a;border-color:var(--acc);color:var(--acc)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 8px;text-align:center}.stat b{display:block;font-size:26px;color:var(--acc)}.stat small{color:var(--mut)}
+.big{font-size:20px;font-weight:750}.mut{color:var(--mut);font-size:13.5px}.warn{color:var(--warn)}
+.bubble{background:var(--bub);border-radius:16px 16px 16px 4px;padding:12px 14px;margin:8px 34px 8px 0;position:relative}
+.bubble .tag{font:700 11px system-ui;letter-spacing:.06em;color:var(--acc);margin-bottom:6px;display:flex;gap:6px;align-items:center}
+.bubble textarea,.bubble input{background:#16232b}
+.client{margin:6px 0 6px auto;max-width:70%;background:var(--me);border-radius:16px 16px 4px 16px;padding:8px 12px;font-size:13px;color:#d3f3e8;text-align:right}
+.opt{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:center;margin:8px 0}
+.opt .o{width:18px;height:18px;border:2px solid var(--acc);border-radius:50%}.opt .o.sq{border-radius:5px}
+.optx{margin:-2px 0 10px 30px;display:flex;flex-direction:column;gap:6px}
+.tools{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
+.qr{width:230px;height:230px;border-radius:14px;background:#fff;padding:8px}
+.code{font:800 34px ui-monospace,monospace;letter-spacing:4px;color:var(--acc);text-align:center;padding:10px}
+.mono{font:12.5px ui-monospace,monospace;word-break:break-all;background:var(--card2);border:1px dashed var(--line);border-radius:12px;padding:10px;color:var(--mut)}
+.lead{border-top:1px solid var(--line);padding:12px 0}.lead:first-child{border:0}
+.chat{display:flex;flex-direction:column;gap:6px;max-height:55vh;overflow:auto;padding:4px}
+.msg{max-width:82%;padding:9px 12px;border-radius:14px;white-space:pre-wrap;background:var(--bub)}.msg.me{margin-left:auto;background:var(--me)}
+.poll{background:var(--bub);border-radius:14px;padding:12px;max-width:86%}.poll button{display:flex;gap:10px;align-items:center;width:100%;background:none;border:0;color:var(--fg);padding:8px 2px;font:inherit;cursor:pointer;text-align:left}
+.toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:#1d2a32;border:1px solid var(--line);padding:10px 16px;border-radius:12px;z-index:20;opacity:0;transition:.25s;pointer-events:none}.toast.show{opacity:1}
+.saved{font-size:12px;color:var(--mut)}
+.hide{display:none!important}
+.menu a,.menu button{display:flex;align-items:center;gap:12px;width:100%;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;color:var(--fg);text-decoration:none;font:inherit;margin-bottom:10px;cursor:pointer;text-align:left}
+.menu .ic{font-size:22px;width:40px;height:40px;border-radius:12px;background:#17232a;display:grid;place-items:center}
+.menu b{display:block}.menu small{color:var(--mut)}
+pre.log{white-space:pre-wrap;font:12px ui-monospace,monospace;color:var(--mut);max-height:60vh;overflow:auto;margin:0}
+.center{text-align:center}
+</style></head><body>
+<header class="top"><div class="in"><div class="logo">🤖</div><div class="brand">AutoReply</div><div class="grow"></div><span id="saved" class="saved"></span><div class="pill"><span id="dot" class="dot"></span><span id="stxt">…</span></div></div></header>
+<nav class="tabs hide" id="tabs"><div class="in">
+ <button data-t="home"><span>🏠</span>Início</button><button data-t="flow"><span>💬</span>Conversa</button>
+ <button data-t="ai"><span>🧠</span>IA</button><button data-t="leads"><span>📋</span>Clientes</button><button data-t="more"><span>☰</span>Mais</button>
+</div></nav>
+<main class="wrap" id="v"></main>
+<div class="toast" id="toast"></div>
 <script>
-let T=localStorage.tok||new URLSearchParams(location.search).get('token')||'';const $=id=>document.getElementById(id)
-const api=async(p,b)=>{const r=await fetch(p,{method:b?'POST':'GET',headers:{Authorization:'Bearer '+T,'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});const j=await r.json();if(r.status===401){show(false);throw new Error(j.error)}if(!j.ok&&j.error)throw new Error(j.error);return j}
-const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))
-function show(ok){$('login').classList.toggle('hide',ok);$('app').classList.toggle('hide',!ok)}
-function saveTok(){T=$('tok').value.trim();localStorage.tok=T;tick()}
-let S={}
-async function claim(){const r=await (await fetch('/api/claim',{method:'POST'})).json();if(r.token){T=r.token;localStorage.tok=T;alert('Sua senha: '+T+'\nGuarde. No app basta colar o endereço deste site.');tick()}else alert(r.error)}
-fetch('/health').then(r=>r.json()).then(h=>$('claim').classList.toggle('hide',!h.claimable))
-async function tick(){try{S=await api('/api/status');show(true)}catch(e){$('lerr').textContent=e.message;return}
- const on=S.state==='open';$('dot').className='dot '+(on?'on':S.state==='qr'?'qr':'')
- $('st').textContent=on?(S.botEnabled?'🟢 Respondendo 24h':'⏸️ Conectado, robô pausado'):S.state==='qr'?'Aguardando conexão do WhatsApp':'Conectando…'
- $('sub').textContent=on?`${S.me?.id?.split('@')[0]||''} · ${S.flows} conversa(s) · IA ${S.aiReady?'ligada':'desligada'} · ${S.memMb} MB`:'Servidor online · v'+S.version
- $('bot').textContent=S.botEnabled?'Pausar robô':'Ligar robô';$('connect').classList.toggle('hide',on)
- $('qr').innerHTML=S.qr?`<img src="${S.qr}" alt="QR">`:'';const t=S.today;$('s1').textContent=t.received;$('s2').textContent=t.sent;$('s3').textContent=t.leads;$('s4').textContent=S.contacts}
-async function slow(){try{const l=await api('/api/leads?limit=30');$('leads').innerHTML=l.leads.length?l.leads.map(x=>`<div class="lead"><b>${esc(x.name)}</b> <span class="mut">· ${esc(x.flowName)} · ${new Date(x.at).toLocaleString('pt-BR')}</span><br>${Object.entries(x.answers).map(([k,v])=>`<span class="mut">${esc(k)}:</span> ${esc(v)}`).join('<br>')}</div>`).join(''):'Nenhuma ainda.'
- const g=await api('/api/logs');$('logs').textContent=g.lines.slice(-80).reverse().map(x=>new Date(x.t).toLocaleTimeString('pt-BR')+'  '+x.msg).join('\n')}catch{}}
-async function toggleBot(){await api('/api/bot',{enabled:!S.botEnabled});tick()}
-async function pair(){$('pcode').textContent='…';try{const r=await api('/api/pair',{phone:$('phone').value});$('pcode').textContent=r.code}catch(e){$('pcode').textContent='';alert(e.message)}}
-async function logout(){if(confirm('Desconectar este WhatsApp da nuvem?')){await api('/api/logout',{});tick()}}
-function bub(t,me){const d=document.createElement('div');d.className='bubble'+(me?' me':'');d.textContent=t;$('chat').appendChild(d);$('chat').scrollTop=1e9}
-async function tsend(){const t=$('tin').value.trim();if(!t)return;$('tin').value='';bub(t,true);const r=await api('/api/test',{text:t,session:'web'});for(const x of r.replies)bub(x.type==='poll'?`📊 ${x.title}\n`+x.options.map((o,i)=>`◯ ${o}`).join('\n')+(x.multi?'\n(várias opções)':''):x.text)}
-async function treset(){await api('/api/test',{reset:true,session:'web'});$('chat').innerHTML=''}
-show(false);if(T){tick();slow()}setInterval(()=>T&&tick(),3000);setInterval(()=>T&&slow(),10000)
+'use strict'
+const $=s=>document.querySelector(s), V=()=>$('#v')
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const uid=()=>Math.random().toString(16).slice(2,10)
+let T=new URLSearchParams(location.search).get('token')||decodeURIComponent((location.hash.match(/token=([^&]+)/)||[])[1]||'')||localStorage.arToken||''
+if(T){localStorage.arToken=T;history.replaceState(null,'',location.pathname)}
+let S={},C=null,tab=localStorage.arTab||'home',saveTimer=null
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2200)}
+async function api(p,b){const r=await fetch(p,{method:b?'POST':'GET',headers:{Authorization:'Bearer '+T,'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch{}
+ if(r.status===401){T='';localStorage.removeItem('arToken');boot();throw new Error(j.error||'Sem acesso')}
+ if(!r.ok||j.ok===false)throw new Error(j.error||('Erro '+r.status));return j}
+const appCode=()=>location.origin+'#'+T
+
+// ------------------------------------------------------------------ entrada / privacidade
+async function boot(){
+ if(T){try{await refresh();await loadCfg();$('#tabs').classList.remove('hide');go(tab);return}catch(e){if(!T){}else{V().innerHTML=`<div class="card"><b>Servidor acordando…</b><p class="mut">${esc(e.message)}. Tentando de novo.</p></div>`;setTimeout(boot,4000);return}}}
+ $('#tabs').classList.add('hide')
+ let h={};try{h=await (await fetch('/health')).json()}catch{}
+ if(h.claimable){V().innerHTML=`<div class="card hero center" style="margin-top:20px"><div style="font-size:54px">🔐</div><h1>Seu servidor está pronto!</h1>
+  <p class="sub">Este servidor é <b>só seu</b>. Crie o seu acesso privado: depois disso, ninguém mais consegue entrar aqui.</p>
+  <button class="btn big" id="claim">✨ Criar meu acesso privado</button></div>
+  <div class="card"><b>🛡️ Privacidade</b><p class="mut">Suas conversas, clientes e chaves ficam guardados apenas neste servidor (na sua conta). Ninguém mais tem acesso, nem o criador do AutoReply.</p></div>`
+  $('#claim').onclick=async()=>{const r=await (await fetch('/api/claim',{method:'POST'})).json();if(!r.token)return toast(r.error);T=r.token;localStorage.arToken=T;await boot();tab='more';go('welcome')}
+  return}
+ V().innerHTML=`<div class="card" style="margin-top:20px"><h1>🔑 Entrar</h1><p class="sub">Cole o <b>código de acesso</b> (https://…#senha) ou só a senha.</p>
+  <input id="tk" placeholder="https://seu-servidor.onrender.com#senha" autocomplete="off"><div style="height:10px"></div><button class="btn big" id="enter">Entrar</button></div>`
+ $('#enter').onclick=()=>{const v=$('#tk').value.trim();T=v.includes('#')?v.split('#').pop():v;localStorage.arToken=T;boot()}
+}
+async function refresh(){S=await api('/api/status');const on=S.state==='open'
+ $('#dot').className='dot '+(on?(S.botEnabled?'on':'wait'):S.state==='qr'||S.state==='logged_out'?'wait':'bad')
+ $('#stxt').textContent=on?(S.botEnabled?'Respondendo':'Pausado'):S.state==='qr'||S.state==='logged_out'?'Conectar WhatsApp':'Conectando…'}
+async function loadCfg(){C=await api('/api/config');C.flows=C.flows||[];if(!C.flows.length){C.flows.push(sampleFlow());await flush()}}
+const flush=()=>{clearTimeout(saveTimer);return api('/api/config',{flows:C.flows,settings:C.settings,ai:C.ai,flowsEnabled:C.flowsEnabled,botEnabled:C.botEnabled,source:'web'}).then(()=>{$('#saved').textContent='Salvo ✓'})}
+function save(now){clearTimeout(saveTimer);$('#saved').textContent='Salvando…';saveTimer=setTimeout(async()=>{try{await api('/api/config',{flows:C.flows,settings:C.settings,ai:C.ai,flowsEnabled:C.flowsEnabled,botEnabled:C.botEnabled,source:'web'});$('#saved').textContent='Salvo ✓'}catch(e){$('#saved').textContent='';toast('Não salvou: '+e.message)}},now?10:700)}
+setInterval(()=>{if(T&&!document.hidden)refresh().then(()=>{if(tab==='home')paintHome()}).catch(()=>{})},4000)
+
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>go(b.dataset.t))
+function go(t){tab=t;if(['home','flow','ai','leads','more'].includes(t))localStorage.arTab=t
+ document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t||(b.dataset.t==='more'&&['settings','share','test','log','welcome','android'].includes(t))))
+ ;({home,flow,ai,leads,more,settings,share,test,log,welcome,android})[t]();scrollTo(0,0)}
+const sw=(id,label,on)=>`<label class="sw"><input type="checkbox" id="${id}" ${on?'checked':''}><i></i><span>${label}</span></label>`
+const bind=(id,fn,ev='change')=>{const e=document.getElementById(id);if(e)e.addEventListener(ev,()=>fn(e.type==='checkbox'?e.checked:e.value,e))}
+
+// ------------------------------------------------------------------ INICIO
+function home(){V().innerHTML=`<div id="hm"></div>`;paintHome(true)}
+let pairCode=''
+async function paintHome(first){const el=$('#hm');if(!el)return;const on=S.state==='open',t=S.today||{}
+ if(!first&&el.dataset.st===S.state+S.botEnabled+(S.qr||'').length){$('#s1').textContent=t.received;$('#s2').textContent=t.sent;$('#s3').textContent=t.leads;return}
+ el.dataset.st=S.state+S.botEnabled+(S.qr||'').length
+ let h=`<div class="card hero center"><div style="font-size:46px">${on?(S.botEnabled?'🤖':'😴'):'📱'}</div>
+  <div class="big">${on?(S.botEnabled?'Respondendo 24h':'Robô pausado'):'Falta conectar o WhatsApp'}</div>
+  <div class="mut">${on?`+${esc((S.me?.id||'').split('@')[0])} · ${S.flows} conversa(s) · IA ${S.aiReady?'ligada':'desligada'}`:'Uma vez só. Leva 1 minuto.'}</div>
+  ${on?`<div style="height:12px"></div><button class="btn ${S.botEnabled?'sec':''}" id="tgl">${S.botEnabled?'⏸ Pausar robô':'▶ Ligar robô'}</button>`:''}</div>`
+ if(!on){h+=`<h2>Conectar o WhatsApp</h2><div class="card"><p>No celular do número que vai responder: <b>WhatsApp → ⋮ → Aparelhos conectados → Conectar aparelho → Conectar com número de telefone</b> e digite o código.</p>
+  ${pairCode?`<div class="code">${esc(pairCode)}</div><button class="btn ghost" id="newc">Gerar outro código</button>`:`<label class="f">Número com 55 + DDD</label><div class="row"><input id="ph" class="grow" inputmode="numeric" placeholder="5511912345678" style="flex:1"><button class="btn" id="pair">Gerar código</button></div>`}
+  <p class="mut warn">⚠️ Use de preferência um número secundário (conexão não oficial).</p></div>
+  ${S.qr?`<div class="card center"><p class="mut">Ou leia o QR com o celular (se estiver vendo esta tela no computador):</p><img class="qr" src="${S.qr}"></div>`:''}`}
+ h+=`<h2>Hoje</h2><div class="stats"><div class="stat"><b id="s1">${t.received||0}</b><small>recebidas</small></div><div class="stat"><b id="s2">${t.sent||0}</b><small>enviadas</small></div><div class="stat"><b id="s3">${t.leads||0}</b><small>respostas</small></div></div>
+ <h2>Atalhos</h2><div class="menu">
+  <button onclick="go('flow')"><span class="ic">💬</span><span><b>Montar a conversa</b><small>Boas-vindas, enquetes e perguntas</small></span></button>
+  <button onclick="go('test')"><span class="ic">🧪</span><span><b>Testar como cliente</b><small>Simule aqui mesmo</small></span></button>
+  <button onclick="go('android')"><span class="ic">📲</span><span><b>Usar também no app Android</b><small>Código de acesso para o app</small></span></button></div>`
+ el.innerHTML=h
+ bind('tgl',async()=>{await api('/api/bot',{enabled:!S.botEnabled});C.botEnabled=!S.botEnabled;await refresh();paintHome(true)},'click')
+ bind('pair',async()=>{const n=$('#ph').value.replace(/\D/g,'');if(n.length<12)return toast('Use 55 + DDD + número');toast('Gerando…');try{pairCode=(await api('/api/pair',{phone:n})).code;paintHome(true)}catch(e){toast(e.message)}},'click')
+ bind('newc',()=>{pairCode='';paintHome(true)},'click')
+}
+
+// ------------------------------------------------------------------ CONVERSA (editor)
+function sampleFlow(){return{id:uid(),name:'Boas-vindas com enquete',enabled:true,trigger:'first',keywords:'',welcome:'Olá, {primeiro_nome}! 👋 {saudacao}! Vou te fazer umas perguntinhas rápidas.',
+ steps:[{id:uid(),type:'poll',text:'Como podemos te ajudar hoje?',key:'interesse',multi:false,validation:'any',delay:0,next:'',options:[{text:'Quero comprar',reply:'Ótimo! 🛍️'},{text:'Tirar uma dúvida'},{text:'Falar com atendente',human:true}]},
+ {id:uid(),type:'question',text:'Qual é o seu nome completo?',key:'nome',validation:'any',options:[],delay:0,next:''}],
+ final:'Obrigado, {primeiro_nome}! ✅ Recebemos suas respostas:\n{respostas}',aiFinal:false,aiFinalPrompt:'Agradeça, resuma as respostas do cliente em tópicos curtos e diga o próximo passo.',notify:true,repeatHours:24,pollMode:'native',createdAt:Date.now()}}
+const mainFlow=()=>C.flows.find(f=>f.trigger==='first')||C.flows[0]
+const VAL={any:'Qualquer texto',number:'Número',phone:'Telefone',email:'E-mail',date:'Data',yesno:'Sim ou Não'}
+function flow(){const f=mainFlow();const on=C.flowsEnabled!==false&&f.enabled!==false
+ let h=`<h1>Conversa automática</h1><p class="sub">O que o robô manda quando um cliente fala com você. Tudo salva sozinho.</p>
+ <div class="card">${sw('fon','<b>'+(on?'Ligada':'Desligada')+'</b>',on)}
+  <label class="f">Começa com</label><div class="chips">${[['first','1ª mensagem do cliente'],['keyword','Quando escrever uma palavra']].map(([k,l])=>`<button class="chip ${f.trigger===k||(k==='first'&&f.trigger==='any')?'on':''}" data-trig="${k}">${l}</button>`).join('')}</div>
+  ${f.trigger==='keyword'?`<input id="kw" value="${esc(f.keywords)}" placeholder="Ex: oi, menu, orçamento">`:`<label class="f">Mandar de novo para o mesmo cliente</label><div class="chips">${[[0,'Sempre (ao terminar)'],[1,'Depois de 1 hora'],[24,'Depois de 1 dia'],[-1,'Só 1 vez']].map(([k,l])=>`<button class="chip ${(f.repeatHours??24)===k||(k===24&&![0,1,-1].includes(f.repeatHours??24))?'on':''}" data-rep="${k}">${l}</button>`).join('')}</div>
+  <button class="btn ghost" id="reset">↺ Mandar de novo para todos (recomeçar)</button>`}</div>
+ <h2>O cliente recebe</h2>
+ <div class="bubble"><div class="tag">👋 BOAS-VINDAS</div><textarea id="wel" placeholder="Mensagem curta de boas-vindas">${esc(f.welcome)}</textarea></div>`
+ f.steps.forEach((s,i)=>{h+=stepHtml(s,i,f)})
+ h+=`<div class="row" style="margin:12px 0"><button class="btn sec" data-add="poll">📊 + Enquete</button><button class="btn sec" data-add="question">✍️ + Pergunta</button><button class="btn sec" data-add="message">💬 + Mensagem</button></div>
+ <div class="bubble"><div class="tag">✅ MENSAGEM FINAL</div>${sw('aif','A IA escreve usando as respostas',!!f.aiFinal)}
+  ${f.aiFinal?`<label class="f">O que a IA deve fazer</label><textarea id="aip">${esc(f.aiFinalPrompt)}</textarea>`:`<textarea id="fin">${esc(f.final)}</textarea>`}</div>
+ <p class="mut">Nos textos: <b>{primeiro_nome}</b>, <b>{nome}</b>, <b>{saudacao}</b>, <b>{respostas}</b> (lista do que o cliente respondeu) e <b>{chave}</b> de cada etapa.</p>
+ <div class="row"><button class="btn big" onclick="go('test')">🧪 Testar como cliente</button></div>`
+ V().innerHTML=h
+ bind('fon',v=>{C.flowsEnabled=v;f.enabled=v;if(v&&!C.botEnabled){C.botEnabled=true;api('/api/bot',{enabled:true})}save();flow()})
+ document.querySelectorAll('[data-trig]').forEach(b=>b.onclick=()=>{f.trigger=b.dataset.trig;save();flow()})
+ document.querySelectorAll('[data-rep]').forEach(b=>b.onclick=()=>{f.repeatHours=+b.dataset.rep;save();flow()})
+ bind('kw',v=>{f.keywords=v;save()},'input');bind('wel',v=>{f.welcome=v;save()},'input');bind('fin',v=>{f.final=v;save()},'input');bind('aip',v=>{f.aiFinalPrompt=v;save()},'input')
+ bind('aif',v=>{f.aiFinal=v;save();flow()})
+ bind('reset',async()=>{await api('/api/reset-runs',{flowId:f.id});toast('Pronto: a próxima mensagem de cada cliente inicia a conversa')},'click')
+ document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const t=b.dataset.add,n=f.steps.length+1
+  f.steps.push(t==='poll'?{id:uid(),type:'poll',text:'',key:'enquete'+n,multi:false,validation:'any',delay:0,next:'',options:[{text:''},{text:''}]}:{id:uid(),type:t,text:'',key:t==='question'?'pergunta'+n:'',validation:'any',options:[],delay:0,next:''})
+  save();flow();setTimeout(()=>document.querySelector(`[data-i="${f.steps.length-1}"] textarea`)?.focus(),50)})
+ wireSteps(f)}
+function stepHtml(s,i,f){const tag={poll:'📊 ENQUETE DO WHATSAPP',question:'✍️ PERGUNTA',message:'💬 MENSAGEM'}[s.type]
+ let h=`<div class="bubble" data-i="${i}"><div class="tag">${tag}${s.type==='poll'&&s.multi?' · várias respostas':''}</div>
+  <textarea data-k="text" placeholder="${s.type==='poll'?'Pergunta da enquete':s.type==='question'?'O que você quer perguntar?':'Mensagem'}">${esc(s.text)}</textarea>`
+ if(s.type==='poll'){s.options.forEach((o,k)=>{h+=`<div class="opt"><span class="o ${s.multi?'sq':''}"></span><input data-o="${k}" value="${esc(o.text)}" placeholder="Opção ${k+1}"><button class="btn ghost sm" data-del="${k}">✕</button></div>
+   <div class="optx"><input data-r="${k}" value="${esc(o.reply||'')}" placeholder="Resposta para quem escolher (opcional)">
+   <div class="row" style="gap:14px">${sw(`h${i}_${k}`,'<small>🙋 chamar atendente</small>',!!o.human)}${sw(`e${i}_${k}`,'<small>⏹ encerra a conversa</small>',!!o.end)}</div></div>`})
+  h+=`<div class="row"><button class="btn sec sm" data-addo>＋ Opção</button>${sw('m'+i,'Pode marcar mais de uma',!!s.multi)}</div>`}
+ if(s.type==='question')h+=`<label class="f">Tipo de resposta</label><select data-val>${Object.entries(VAL).map(([k,l])=>`<option value="${k}" ${s.validation===k?'selected':''}>${l}</option>`).join('')}</select>`
+ if(s.type!=='message')h+=`<label class="f">Nome da resposta (aparece no resumo)</label><input data-k="key" value="${esc(s.key)}" placeholder="ex: nome, cidade">`
+ h+=`<div class="tools"><button class="btn sec sm" data-mv="-1">↑</button><button class="btn sec sm" data-mv="1">↓</button><button class="btn sec sm" data-dup>Duplicar</button><span class="grow"></span><button class="btn bad sm" data-rm>Apagar</button></div></div>`
+ if(s.type!=='message')h+=`<div class="client">${s.type==='poll'?(s.multi?'cliente marca uma ou mais':'cliente marca uma opção'):'cliente escreve'+(s.validation&&s.validation!=='any'?' ('+VAL[s.validation].toLowerCase()+')':'')}</div>`
+ return h}
+function wireSteps(f){document.querySelectorAll('[data-i]').forEach(el=>{const i=+el.dataset.i,s=f.steps[i]
+ el.querySelectorAll('[data-k]').forEach(x=>x.oninput=()=>{s[x.dataset.k]=x.value;save()})
+ el.querySelectorAll('[data-o]').forEach(x=>x.oninput=()=>{s.options[+x.dataset.o].text=x.value;save()})
+ el.querySelectorAll('[data-r]').forEach(x=>x.oninput=()=>{s.options[+x.dataset.r].reply=x.value;save()})
+ s.options.forEach((o,k)=>{bind(`h${i}_${k}`,v=>{o.human=v;save()});bind(`e${i}_${k}`,v=>{o.end=v;save()})})
+ bind('m'+i,v=>{s.multi=v;save();flow()})
+ el.querySelectorAll('[data-del]').forEach(x=>x.onclick=()=>{if(s.options.length<=2)return toast('A enquete precisa de 2 opções');s.options.splice(+x.dataset.del,1);save();flow()})
+ el.querySelector('[data-addo]')?.addEventListener('click',()=>{if(s.options.length>=12)return toast('Máximo 12 opções');s.options.push({text:''});save();flow()})
+ el.querySelector('[data-val]')?.addEventListener('change',e=>{s.validation=e.target.value;save();flow()})
+ el.querySelectorAll('[data-mv]').forEach(x=>x.onclick=()=>{const j=i+ +x.dataset.mv;if(j<0||j>=f.steps.length)return;[f.steps[i],f.steps[j]]=[f.steps[j],f.steps[i]];save();flow()})
+ el.querySelector('[data-dup]').onclick=()=>{f.steps.splice(i+1,0,{...structuredClone(s),id:uid()});save();flow()}
+ el.querySelector('[data-rm]').onclick=()=>{if(!confirm('Apagar este item?'))return;f.steps.splice(i,1);f.steps.forEach(st=>{(st.options||[]).forEach(o=>{if(o.goto===s.id)o.goto=''});if(st.next===s.id)st.next=''});save();flow()}})}
+
+// ------------------------------------------------------------------ IA
+function ai(){const a=C.ai
+ V().innerHTML=`<h1>Inteligência artificial</h1><p class="sub">Responde dúvidas que a conversa automática não cobre e entende áudios.</p>
+ <div class="card">${sw('aon','<b>Usar IA nas respostas</b>',!!a.enabled)}</div>
+ <div class="${a.enabled?'':'hide'}">
+ <h2>1. Conta da IA</h2><div class="card"><div class="chips">${[['gemini','Gemini (grátis)'],['openai','ChatGPT'],['deepseek','DeepSeek']].map(([k,l])=>`<button class="chip ${a.provider===k?'on':''}" data-pv="${k}">${l}</button>`).join('')}</div>
+  <label class="f">Chave (API key)</label><input id="key" type="password" placeholder="${a.apiKey?'•••••• (salva — cole outra para trocar)':'Cole sua chave aqui'}">
+  <p class="mut">${a.provider==='openai'?'platform.openai.com → API keys':a.provider==='deepseek'?'platform.deepseek.com → API keys':'Grátis em aistudio.google.com → Get API key'}</p>
+  <label class="f">Modelo (opcional)</label><input id="mdl" value="${esc(a.model)}" placeholder="padrão"></div>
+ <h2>2. Quando responde</h2><div class="card"><div class="chips"><button class="chip ${a.answerMode!=='commands'?'on':''}" data-am="all">Todas as mensagens</button><button class="chip ${a.answerMode==='commands'?'on':''}" data-am="commands">Só quando chamar</button></div>
+  ${a.answerMode==='commands'?`<label class="f">Palavras que chamam a IA</label><input id="cmds" value="${esc(a.commands)}">`:''}</div>
+ <h2>3. Ensine a IA</h2><div class="card">
+  <label class="f">Nome dela</label><input id="pn" value="${esc(a.personaName)}" placeholder="Ex: Ana">
+  <label class="f">Tom de voz</label><input id="tone" value="${esc(a.tone)}">
+  <label class="f">Tudo que ela precisa saber (preços, horários, endereço…)</label><textarea id="kn" style="min-height:140px">${esc(a.knowledge)}</textarea>
+  <label class="f">Como ela deve falar / quem ela é</label><textarea id="sp">${esc(a.systemPrompt)}</textarea>
+  <label class="f">Regras obrigatórias</label><textarea id="rl" placeholder="Ex: nunca dar desconto">${esc(a.rules)}</textarea>
+  <label class="f">Exemplos (pergunta → resposta)</label><div id="exs"></div><button class="btn sec sm" id="addex">＋ Exemplo</button>
+  <div class="row" style="margin-top:10px">${sw('emj','Usar emojis',a.useEmojis!==false)}</div>
+  <label class="f">Tamanho máximo da resposta (caracteres)</label><input id="mx" type="number" value="${a.maxChars||700}"></div>
+ <h2>4. Testar</h2><div class="card"><input id="aq" placeholder="Pergunte como se fosse um cliente"><div style="height:8px"></div><button class="btn" id="ask">Perguntar</button><div id="aout" class="msg" style="margin-top:10px;max-width:100%">…</div></div></div>`
+ const exs=()=>{$('#exs').innerHTML=(a.examples||[]).map((e,k)=>`<div class="card" style="background:var(--card2)"><input data-eq="${k}" value="${esc(e.q)}" placeholder="Cliente pergunta"><div style="height:6px"></div><textarea data-ea="${k}" placeholder="Você responde">${esc(e.a)}</textarea><button class="btn ghost sm" data-ed="${k}">Remover</button></div>`).join('')
+  document.querySelectorAll('[data-eq]').forEach(x=>x.oninput=()=>{a.examples[+x.dataset.eq].q=x.value;save()});document.querySelectorAll('[data-ea]').forEach(x=>x.oninput=()=>{a.examples[+x.dataset.ea].a=x.value;save()})
+  document.querySelectorAll('[data-ed]').forEach(x=>x.onclick=()=>{a.examples.splice(+x.dataset.ed,1);save();exs()})}
+ if(a.enabled)exs()
+ bind('aon',v=>{a.enabled=v;save();ai()});document.querySelectorAll('[data-pv]').forEach(b=>b.onclick=()=>{a.provider=b.dataset.pv;a.model='';save();ai()})
+ document.querySelectorAll('[data-am]').forEach(b=>b.onclick=()=>{a.answerMode=b.dataset.am;save();ai()})
+ bind('key',v=>{if(v.trim()){a.apiKey=v.trim();save()}},'input');bind('mdl',v=>{a.model=v.trim();save()},'input');bind('cmds',v=>{a.commands=v;save()},'input')
+ for(const [id,k] of [['pn','personaName'],['tone','tone'],['kn','knowledge'],['sp','systemPrompt'],['rl','rules']])bind(id,v=>{a[k]=v;save()},'input')
+ bind('emj',v=>{a.useEmojis=v;save()});bind('mx',v=>{a.maxChars=Math.max(80,+v||700);save()},'input')
+ bind('addex',()=>{(a.examples||=[]).push({q:'',a:''});save();exs()},'click')
+ bind('ask',async()=>{const q=$('#aq').value.trim();if(!q)return;$('#aout').textContent='⏳ Pensando…';try{await flush();$('#aout').textContent=(await api('/api/ai-test',{text:q})).reply}catch(e){$('#aout').textContent='❌ '+e.message}},'click')}
+
+// ------------------------------------------------------------------ CLIENTES
+async function leads(){V().innerHTML=`<h1>Clientes</h1><p class="sub">O que cada cliente respondeu na conversa.</p><div class="row"><input id="q" placeholder="🔎 Buscar" style="flex:1"><button class="btn sec" id="csv">⬇ Planilha</button></div><div id="ll" class="card" style="margin-top:12px">Carregando…</div><h2>Contatos</h2><div id="cl" class="card">…</div>`
+ const [l,c]=await Promise.all([api('/api/leads?limit=500'),api('/api/contacts')])
+ const draw=()=>{const q=$('#q').value.toLowerCase();const rows=l.leads.filter(x=>!q||JSON.stringify(x).toLowerCase().includes(q))
+  $('#ll').innerHTML=rows.length?rows.map(x=>`<div class="lead"><b>${esc(x.name)}</b> <span class="mut">· ${esc((x.phone||'').replace(/^55/,''))} · ${new Date(x.at).toLocaleString('pt-BR')}</span><div style="margin-top:4px">${Object.entries(x.answers||{}).map(([k,v])=>`<span class="mut">${esc(k)}:</span> ${esc(v)}`).join('<br>')}</div></div>`).join(''):'<span class="mut">Nenhuma resposta ainda.</span>'}
+ draw();$('#q').oninput=draw
+ $('#csv').onclick=()=>{const keys=[...new Set(l.leads.flatMap(x=>Object.keys(x.answers||{})))];const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"'
+  const csv=['Data;Nome;Telefone;Conversa;'+keys.join(';'),...l.leads.map(x=>[new Date(x.at).toLocaleString('pt-BR'),x.name,x.phone,x.flowName,...keys.map(k=>x.answers?.[k])].map(q).join(';'))].join('\n')
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+csv],{type:'text/csv'}));a.download='clientes-autoreply.csv';a.click()}
+ const dc=()=>{$('#cl').innerHTML=c.contacts.filter(x=>!x.chatKey.startsWith('test:')).map(x=>{const p=x.pausedUntil>Date.now();return`<div class="lead row"><div class="grow"><b>${esc(x.name||x.chatKey.split('@')[0])}</b><div class="mut">${esc(x.chatKey.split('@')[0])} · ${x.msgs||0} msg · ${(x.tags||[]).map(esc).join(', ')}</div></div><button class="btn sm ${p?'':'sec'}" data-pz="${esc(x.chatKey)}" data-p="${p?1:0}">${p?'▶ Robô volta':'⏸ Pausar robô'}</button></div>`}).join('')||'<span class="mut">Nenhum contato ainda.</span>'
+  document.querySelectorAll('[data-pz]').forEach(b=>b.onclick=async()=>{const k=b.dataset.pz,p=b.dataset.p==='1';await api('/api/contact/pause',{chatKey:k,minutes:p?0:720});const x=c.contacts.find(y=>y.chatKey===k);x.pausedUntil=p?0:Date.now()+720*60000;dc();toast(p?'Robô volta a responder':'Robô pausado 12h para este contato')})}
+ dc()}
+
+// ------------------------------------------------------------------ MAIS
+function more(){V().innerHTML=`<h1>Mais</h1><div class="menu">
+ <button onclick="go('test')"><span class="ic">🧪</span><span><b>Testar o robô</b><small>Simule um cliente</small></span></button>
+ <button onclick="go('share')"><span class="ic">📤</span><span><b>Compartilhar / importar conversa</b><small>Código AR1 (igual ao app)</small></span></button>
+ <button onclick="go('settings')"><span class="ic">⚙️</span><span><b>Ajustes</b><small>Lembrete, atendente, horário, bloqueados</small></span></button>
+ <button onclick="go('android')"><span class="ic">📲</span><span><b>App Android</b><small>Código de acesso para o app</small></span></button>
+ <button onclick="go('log')"><span class="ic">📜</span><span><b>Registro</b><small>O que o robô fez</small></span></button>
+ <button id="lo"><span class="ic">🔌</span><span><b>Desconectar o WhatsApp</b><small>Para trocar de número</small></span></button>
+ <button id="out"><span class="ic">🚪</span><span><b>Sair deste navegador</b><small>Pede o código de acesso de novo</small></span></button></div>
+ <p class="mut center">AutoReply Nuvem v${esc(S.version||'')} · servidor privado</p>`
+ bind('lo',async()=>{if(!confirm('Desconectar o WhatsApp deste servidor?'))return;await api('/api/logout',{});pairCode='';await refresh();go('home')},'click')
+ bind('out',()=>{if(!confirm('Sair? Guarde seu código de acesso antes.'))return;localStorage.removeItem('arToken');T='';boot()},'click')}
+function welcome(){V().innerHTML=`<div class="card hero"><h1>🎉 Acesso criado!</h1><p>Este é o seu <b>código de acesso privado</b>. Guarde num lugar seguro: ele é a chave do seu servidor.</p><div class="mono" id="ac">${esc(appCode())}</div><div style="height:10px"></div><button class="btn big" id="cp">📋 Copiar código</button></div>
+ <div class="card"><b>Próximo passo:</b> conectar o seu WhatsApp. Leva 1 minuto.</div><button class="btn big" onclick="go('home')">Conectar o WhatsApp →</button>`
+ bind('cp',()=>{navigator.clipboard.writeText(appCode());toast('Copiado ✅')},'click')}
+function android(){V().innerHTML=`<h1>📲 App Android</h1><p class="sub">Use o mesmo servidor pelo app: <b>Mais → ☁️ Nuvem 24h</b> → cole este código → Conectar.</p>
+ <div class="card"><div class="mono">${esc(appCode())}</div><div style="height:10px"></div><button class="btn big" id="cp">📋 Copiar código</button></div>
+ <div class="card"><b>🔄 Sincronizado</b><p class="mut">O que você muda aqui vai para o app, e o que muda no app vem para cá. Não compartilhe este código: quem tiver ele controla o seu robô.</p></div>`
+ bind('cp',()=>{navigator.clipboard.writeText(appCode());toast('Copiado ✅')},'click')}
+async function log(){V().innerHTML=`<h1>📜 Registro</h1><div class="card"><pre class="log" id="lg">…</pre></div>`;const g=await api('/api/logs');$('#lg').textContent=g.lines.slice().reverse().map(x=>new Date(x.t).toLocaleString('pt-BR')+'  '+x.msg).join('\n')}
+function settings(){const s=C.settings,F=(id,l,k,t='text')=>`<label class="f">${l}</label>${t==='area'?`<textarea id="${id}">${esc(s[k])}</textarea>`:`<input id="${id}" type="${t}" value="${esc(s[k])}">`}`
+ V().innerHTML=`<h1>⚙️ Ajustes</h1>
+ <h2>Lembrete e tempo</h2><div class="card">${F('rm','Lembrar o cliente parado depois de (minutos, 0 = nunca)','reminderMinutes','number')}${F('rt','Texto do lembrete','reminderText','area')}${F('to','Encerrar conversa parada depois de (minutos)','timeoutMinutes','number')}${F('it','Quando não entende a resposta','invalidText')}${F('td','Pausa entre mensagens (milissegundos)','typingDelayMs','number')}</div>
+ <h2>Atendente humano</h2><div class="card">${F('hk','Palavras que chamam atendente','humanKeywords')}${F('hm','Mensagem ao chamar atendente','humanMessage','area')}${F('hp','Robô fica calado por (minutos)','humanPauseMinutes','number')}${sw('ot','Pausar o robô quando EU responder pelo celular',s.ownerTakeover===true)}</div>
+ <h2>Palavras do cliente</h2><div class="card">${F('ck','Cancelar','cancelKeywords')}${F('bk','Voltar','backKeywords')}${F('rk','Recomeçar','restartKeywords')}</div>
+ <h2>Horário</h2><div class="card">${sw('wh','Só responder no horário de funcionamento',!!s.respectWorkHours&&!!s.workHoursEnabled)}<div class="row"><div class="grow">${F('ws','Abre (hora)','workStartHour','number')}</div><div class="grow">${F('we','Fecha (hora)','workEndHour','number')}</div></div>${F('om','Mensagem fora do horário (opcional)','outsideHoursMessage','area')}</div>
+ <h2>Outros</h2><div class="card">${sw('ig','Não responder em grupos',s.ignoreGroups!==false)}${F('bl','Bloqueados (números ou nomes, separados por vírgula)','blocked')}</div>`
+ const num=['reminderMinutes','timeoutMinutes','typingDelayMs','humanPauseMinutes','workStartHour','workEndHour']
+ for(const [id,k] of [['rm','reminderMinutes'],['rt','reminderText'],['to','timeoutMinutes'],['it','invalidText'],['td','typingDelayMs'],['hk','humanKeywords'],['hm','humanMessage'],['hp','humanPauseMinutes'],['ck','cancelKeywords'],['bk','backKeywords'],['rk','restartKeywords'],['ws','workStartHour'],['we','workEndHour'],['om','outsideHoursMessage'],['bl','blocked']])
+  bind(id,v=>{s[k]=num.includes(k)?(+v||0):v;save()},'input')
+ bind('ot',v=>{s.ownerTakeover=v;save()});bind('wh',v=>{s.respectWorkHours=v;s.workHoursEnabled=v;save()});bind('ig',v=>{s.ignoreGroups=v;save()})}
+
+// ------------------------------------------------------------------ COMPARTILHAR (codigo AR1 - mesmo formato do app)
+async function encodeShare(){const f=mainFlow(),s=C.settings
+ const json=JSON.stringify({v:1,app:'AutoReply',flow:f,settings:{reminderMinutes:s.reminderMinutes,reminderText:s.reminderText,timeoutMinutes:s.timeoutMinutes,invalidText:s.invalidText,humanKeywords:s.humanKeywords,humanMessage:s.humanMessage,cancelKeywords:s.cancelKeywords,backKeywords:s.backKeywords,restartKeywords:s.restartKeywords}})
+ const buf=new Uint8Array(await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());let b='';for(let i=0;i<buf.length;i+=8192)b+=String.fromCharCode(...buf.subarray(i,i+8192))
+ return 'AR1-'+btoa(b).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+async function decodeShare(text){const m=text.replace(/\s/g,'').match(/AR1-[A-Za-z0-9_-]{20,}/)
+ if(!m){try{const o=JSON.parse(text.slice(text.indexOf('{'),text.lastIndexOf('}')+1));return o.flow?o:{flow:o}}catch{return null}}
+ let s=m[0].slice(4).replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='='
+ const bin=Uint8Array.from(atob(s),c=>c.charCodeAt(0));return JSON.parse(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).text())}
+async function share(){const code=await encodeShare(),f=mainFlow()
+ const msg=`🤖 Conversa do AutoReply: *${f.name}*\n(${f.steps.filter(s=>s.type==='poll').length} enquete(s), ${f.steps.filter(s=>s.type==='question').length} pergunta(s))\n\nPara usar: AutoReply → Conversa → 📥 Importar código, e cole esta mensagem inteira.\n\n${code}`
+ V().innerHTML=`<h1>📤 Compartilhar conversa</h1><p class="sub">Quem importar fica com tudo igual: mensagens, enquetes, opções e ajustes. A sua chave da IA e seus clientes NÃO vão junto.</p>
+ <div class="card"><div class="mono" style="max-height:120px;overflow:auto">${esc(code)}</div><div style="height:10px"></div>
+ <div class="row"><button class="btn" id="cp">📋 Copiar</button>${navigator.share?'<button class="btn sec" id="sh">📲 Enviar</button>':''}<a class="btn sec" target="_blank" href="https://wa.me/?text=${encodeURIComponent(msg)}">WhatsApp</a></div></div>
+ <h2>📥 Importar código</h2><div class="card"><textarea id="imp" placeholder="Cole aqui o código AR1-… (ou a mensagem inteira)"></textarea>${sw('ims','Copiar também lembrete e atendente',true)}<p class="mut warn">A conversa atual será substituída.</p><button class="btn big" id="go">Importar</button></div>`
+ bind('cp',()=>{navigator.clipboard.writeText(msg);toast('Copiado ✅')},'click');bind('sh',()=>navigator.share({text:msg}),'click')
+ bind('go',async()=>{const d=await decodeShare($('#imp').value).catch(()=>null);if(!d?.flow||!(d.flow.steps||[]).length&&!d.flow.welcome)return toast('Código inválido (começa com AR1-)')
+  const cur=mainFlow(),i=C.flows.indexOf(cur);const nf={...d.flow,id:cur.id,enabled:cur.enabled,pollMode:'native'};C.flows[i]=nf
+  if($('#ims').checked&&d.settings)for(const[k,v]of Object.entries(d.settings))if(v!==''&&v!=null)C.settings[k]=v
+  await flush();toast(`Conversa "${nf.name}" importada ✅`);go('flow')},'click')}
+
+// ------------------------------------------------------------------ TESTAR
+function test(){V().innerHTML=`<h1>🧪 Testar</h1><p class="sub">Converse como se fosse um cliente. Usa a conversa e a IA do servidor.</p>
+ <div class="card"><div class="chat" id="ch"><div class="mut center">Mande "oi" para começar</div></div>
+ <div class="row" style="margin-top:10px"><input id="ti" placeholder="Mensagem do cliente" style="flex:1"><button class="btn" id="ts">Enviar</button></div>
+ <button class="btn ghost" id="tr">↺ Recomeçar teste</button></div>`
+ const add=(html,me)=>{if(!$('#ch'))return;const d=document.createElement('div');d.className=me?'msg me':'';d.innerHTML=html;$('#ch').appendChild(d);$('#ch').scrollTop=1e9}
+ const send=async t=>{if(!t)return;add(esc(t),true);try{await flush();const r=await api('/api/test',{text:t,session:'web'});if(!r.replies.length)add('<div class="msg mut">(sem resposta)</div>')
+  for(const x of r.replies){if(x.type==='poll'){add(`<div class="poll"><b>📊 ${esc(x.title)}</b><div class="mut">${x.multi?'Selecione uma ou mais':'Selecione uma opção'}</div>${x.options.map((o,i)=>`<button data-po="${esc(o)}"><span class="o ${x.multi?'sq':''}" style="width:18px;height:18px;border:2px solid var(--acc);border-radius:${x.multi?'5px':'50%'}"></span>${esc(o)}</button>`).join('')}</div>`)}else add(`<div class="msg">${esc(x.text)}</div>`)}
+  document.querySelectorAll('[data-po]').forEach(b=>b.onclick=()=>send(b.dataset.po))}catch(e){add(`<div class="msg">❌ ${esc(e.message)}</div>`)}}
+ $('#ts').onclick=()=>{send($('#ti').value.trim());$('#ti').value=''};$('#ti').onkeydown=e=>{if(e.key==='Enter')$('#ts').click()}
+ $('#tr').onclick=async()=>{await api('/api/test',{reset:true,session:'web'});$('#ch').innerHTML='<div class="mut center">Mande "oi" para começar</div>'}}
+boot()
 </script></body></html>

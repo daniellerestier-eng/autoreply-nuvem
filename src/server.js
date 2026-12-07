@@ -27,7 +27,7 @@ export function startHttp({ port, getToken, claim, wa, cfg, db, engine, log, ver
       ok: true, version, state: wa.state, connected: wa.state === 'open', me: wa.me, qr: wa.qr,
       uptimeSec: Math.round(process.uptime()), connectedSinceSec: wa.connectedAt ? Math.round((Date.now() - wa.connectedAt) / 1000) : 0,
       botEnabled: cfg.data.botEnabled, flowsEnabled: cfg.data.flowsEnabled, flows: (cfg.data.flows || []).length,
-      aiReady: engine.ai.isConfigured(), configUpdatedAt: cfg.data.updatedAt || 0,
+      aiReady: engine.ai.isConfigured(), configUpdatedAt: cfg.data.updatedAt || 0, configSource: cfg.data.configSource || 'app',
       today: db.d.daily[day] || { received: 0, sent: 0, leads: 0 },
       contacts: Object.keys(db.d.contacts).length, leads: db.d.leads.length,
       activeSessions: db.activeSessions().length, memMb: Math.round(process.memoryUsage().rss / 1048576)
@@ -47,6 +47,12 @@ export function startHttp({ port, getToken, claim, wa, cfg, db, engine, log, ver
     'POST /api/reset-runs': async b => { db.clearRuns(b.flowId || null); log.info('Conversa liberada para todos de novo'); return { ok: true } },
     'GET /api/stats': () => ({ stats: db.d.stats, votes: db.d.votes, daily: db.d.daily }),
     'GET /api/logs': () => ({ lines: log.lines.slice(-200) }),
+    'POST /api/ai-test': async b => {
+      if (!engine.ai.isConfigured()) return { ok: false, error: 'Ligue a IA e coloque a chave primeiro' }
+      const q = engine.ai.gate(String(b.text || ''))
+      if (q == null) return { ok: true, reply: '(modo "só comandos": a IA ficaria em silêncio. Comece com um dos comandos.)' }
+      return { ok: true, reply: await engine.ai.chat('test:ai', q) || '(sem resposta - confira a chave)' }
+    },
     // Simulador: roda a mensagem no motor com uma conversa ficticia e devolve as respostas.
     'POST /api/test': async b => {
       const chatKey = 'test:' + (b.session || 'app')

@@ -49,6 +49,8 @@ export class Config {
     const d = this.s.data
     if (Array.isArray(patch.flows)) d.flows = patch.flows
     for (const k of ['botEnabled', 'flowsEnabled']) if (typeof patch[k] === 'boolean') d[k] = patch[k]
+    // quem editou por ultimo (web ou app) - o app usa para saber se deve baixar as mudancas
+    if (patch.flows || patch.settings || patch.ai) d.configSource = patch.source === 'web' ? 'web' : 'app'
     if (patch.settings) d.settings = { ...d.settings, ...patch.settings }
     if (patch.ai) {
       const old = d.ai.apiKey || ''

@@ -113,7 +113,7 @@ export class WhatsApp {
       if (this.botSent.has(msg.key.id)) return
       // Voce respondeu pelo celular: o robo fica quieto nessa conversa por um tempo.
       const st = this.getSettings()
-      if (st.pauseWhenOwnerReplies && text && !group) {
+      if (st.ownerTakeover === true && text && !group) {
         this.db.touchContact(chatKey, '', '')
         this.db.setPaused(chatKey, Date.now() + (st.ownerPauseMinutes || 60) * 60_000)
         this.log.info(`Você respondeu ${chatKey} pelo celular - robô pausado ${st.ownerPauseMinutes || 60} min`)

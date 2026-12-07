@@ -11,7 +11,7 @@ import { WhatsApp } from './wa.js'
 import { startHttp } from './server.js'
 import { openKv, authBackend } from './kv.js'
 
-const VERSION = '1.1.1'
+const VERSION = '1.1.2'
 const DATA = path.resolve(process.env.DATA_DIR || './data')
 fs.mkdirSync(DATA, { recursive: true })
 const log = makeLog()

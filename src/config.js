@@ -23,7 +23,7 @@ export const DEFAULTS = {
     workHoursEnabled: false, workStartHour: 8, workEndHour: 18,
     outsideHoursMessage: '',
     ignoreGroups: true,
-    pauseWhenOwnerReplies: true,
+    ownerTakeover: false, // pausar o robo quando o dono digita pelo celular (desligado por padrao)
     ownerPauseMinutes: 60,
     blocked: '',
     timezone: 'America/Sao_Paulo'

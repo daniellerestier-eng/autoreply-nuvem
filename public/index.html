@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AutoReply Nuvem</title>
+<style>
+:root{--bg:#0b1014;--card:#141b21;--line:#22303a;--fg:#e8eef2;--mut:#8aa0ad;--acc:#25d366;--warn:#f5b301;--bad:#ff5d5d}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:860px;margin:0 auto;padding:20px 16px 60px}h1{font-size:22px;margin:4px 0 18px;display:flex;gap:10px;align-items:center}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin:0 0 14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.grow{flex:1}
+input,button{font:inherit;border-radius:12px;border:1px solid var(--line);background:#0f151a;color:var(--fg);padding:11px 14px}
+button{background:var(--acc);color:#04210f;border:0;font-weight:650;cursor:pointer}button.sec{background:#1f2a32;color:var(--fg)}button.bad{background:#3a1a1a;color:#ffb3b3}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--mut);display:inline-block;box-shadow:0 0 0 4px #ffffff10}
+.dot.on{background:var(--acc);box-shadow:0 0 14px var(--acc)}.dot.qr{background:var(--warn)}
+.big{font-size:19px;font-weight:700}.mut{color:var(--mut);font-size:13px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.stat{background:#0f151a;border-radius:12px;padding:12px;text-align:center}.stat b{display:block;font-size:22px}
+#qr img{width:260px;height:260px;border-radius:12px;background:#fff;padding:8px}.code{font:700 30px ui-monospace,monospace;letter-spacing:3px;color:var(--acc)}
+.lead{border-top:1px solid var(--line);padding:10px 0}.lead:first-child{border:0}pre{white-space:pre-wrap;margin:0;font:12px ui-monospace,monospace;color:var(--mut);max-height:320px;overflow:auto}
+.bubble{background:#1f2c34;border-radius:12px;padding:8px 12px;margin:6px 0;max-width:85%;white-space:pre-wrap}.me{background:#005c4b;margin-left:auto}
+#chat{display:flex;flex-direction:column;max-height:380px;overflow:auto}.hide{display:none}
+@media(max-width:560px){.stats{grid-template-columns:repeat(2,1fr)}}
+</style></head><body><main>
+<h1>☁️ AutoReply Nuvem</h1>
+<div id="login" class="card"><div class="big">Entrar</div><p class="mut">Cole a senha (token) que apareceu no final da instalação.</p>
+<div class="row"><input id="tok" class="grow" placeholder="token" autocomplete="off"><button onclick="saveTok()">Entrar</button></div><p id="lerr" class="mut"></p></div>
+<div id="app" class="hide">
+ <div class="card"><div class="row"><span id="dot" class="dot"></span><div class="grow"><div id="st" class="big">…</div><div id="sub" class="mut"></div></div>
+  <button id="bot" class="sec" onclick="toggleBot()">…</button></div></div>
+ <div id="connect" class="card hide"><div class="big">Conectar o WhatsApp</div>
+  <p class="mut">No celular: WhatsApp → ⋮ → <b>Aparelhos conectados</b> → <b>Conectar aparelho</b>.<br>Use o QR abaixo <b>ou</b> toque em “Conectar com número de telefone” e digite o código.</p>
+  <div class="row" style="align-items:flex-start;gap:24px"><div id="qr"></div>
+  <div class="grow"><div class="mut">Conectar com código (sem QR):</div><div class="row" style="margin-top:8px"><input id="phone" class="grow" placeholder="5511912345678" inputmode="numeric"><button onclick="pair()">Gerar código</button></div><div id="pcode" class="code" style="margin-top:12px"></div></div></div></div>
+ <div class="card"><div class="stats"><div class="stat"><b id="s1">0</b><span class="mut">recebidas hoje</span></div><div class="stat"><b id="s2">0</b><span class="mut">enviadas hoje</span></div><div class="stat"><b id="s3">0</b><span class="mut">respostas hoje</span></div><div class="stat"><b id="s4">0</b><span class="mut">contatos</span></div></div></div>
+ <div class="card"><div class="big">🧪 Testar</div><p class="mut">Simula um cliente usando a Conversa que está na nuvem.</p><div id="chat"></div>
+  <div class="row" style="margin-top:10px"><input id="tin" class="grow" placeholder="Escreva como se fosse o cliente" onkeydown="if(event.key==='Enter')tsend()"><button onclick="tsend()">Enviar</button><button class="sec" onclick="treset()">Limpar</button></div></div>
+ <div class="card"><div class="big">📋 Respostas recebidas</div><div id="leads" class="mut">Nenhuma ainda.</div></div>
+ <div class="card"><div class="row"><div class="big grow">📜 Registro</div><button class="bad" onclick="logout()">Desconectar WhatsApp</button></div><pre id="logs"></pre></div>
+</div></main>
+<script>
+let T=localStorage.tok||new URLSearchParams(location.search).get('token')||'';const $=id=>document.getElementById(id)
+const api=async(p,b)=>{const r=await fetch(p,{method:b?'POST':'GET',headers:{Authorization:'Bearer '+T,'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});const j=await r.json();if(r.status===401){show(false);throw new Error(j.error)}if(!j.ok&&j.error)throw new Error(j.error);return j}
+const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))
+function show(ok){$('login').classList.toggle('hide',ok);$('app').classList.toggle('hide',!ok)}
+function saveTok(){T=$('tok').value.trim();localStorage.tok=T;tick()}
+let S={}
+async function tick(){try{S=await api('/api/status');show(true)}catch(e){$('lerr').textContent=e.message;return}
+ const on=S.state==='open';$('dot').className='dot '+(on?'on':S.state==='qr'?'qr':'')
+ $('st').textContent=on?(S.botEnabled?'🟢 Respondendo 24h':'⏸️ Conectado, robô pausado'):S.state==='qr'?'Aguardando conexão do WhatsApp':'Conectando…'
+ $('sub').textContent=on?`${S.me?.id?.split('@')[0]||''} · ${S.flows} conversa(s) · IA ${S.aiReady?'ligada':'desligada'} · ${S.memMb} MB`:'Servidor online · v'+S.version
+ $('bot').textContent=S.botEnabled?'Pausar robô':'Ligar robô';$('connect').classList.toggle('hide',on)
+ $('qr').innerHTML=S.qr?`<img src="${S.qr}" alt="QR">`:'';const t=S.today;$('s1').textContent=t.received;$('s2').textContent=t.sent;$('s3').textContent=t.leads;$('s4').textContent=S.contacts}
+async function slow(){try{const l=await api('/api/leads?limit=30');$('leads').innerHTML=l.leads.length?l.leads.map(x=>`<div class="lead"><b>${esc(x.name)}</b> <span class="mut">· ${esc(x.flowName)} · ${new Date(x.at).toLocaleString('pt-BR')}</span><br>${Object.entries(x.answers).map(([k,v])=>`<span class="mut">${esc(k)}:</span> ${esc(v)}`).join('<br>')}</div>`).join(''):'Nenhuma ainda.'
+ const g=await api('/api/logs');$('logs').textContent=g.lines.slice(-80).reverse().map(x=>new Date(x.t).toLocaleTimeString('pt-BR')+'  '+x.msg).join('\n')}catch{}}
+async function toggleBot(){await api('/api/bot',{enabled:!S.botEnabled});tick()}
+async function pair(){$('pcode').textContent='…';try{const r=await api('/api/pair',{phone:$('phone').value});$('pcode').textContent=r.code}catch(e){$('pcode').textContent='';alert(e.message)}}
+async function logout(){if(confirm('Desconectar este WhatsApp da nuvem?')){await api('/api/logout',{});tick()}}
+function bub(t,me){const d=document.createElement('div');d.className='bubble'+(me?' me':'');d.textContent=t;$('chat').appendChild(d);$('chat').scrollTop=1e9}
+async function tsend(){const t=$('tin').value.trim();if(!t)return;$('tin').value='';bub(t,true);const r=await api('/api/test',{text:t,session:'web'});for(const x of r.replies)bub(x.type==='poll'?`📊 ${x.title}\n`+x.options.map((o,i)=>`◯ ${o}`).join('\n')+(x.multi?'\n(várias opções)':''):x.text)}
+async function treset(){await api('/api/test',{reset:true,session:'web'});$('chat').innerHTML=''}
+if(T){tick();slow()}setInterval(()=>T&&tick(),3000);setInterval(()=>T&&slow(),10000)
+</script></body></html>

@@ -1,0 +1,176 @@
+// Conexao com o WhatsApp via Baileys (protocolo do WhatsApp Web / "aparelho conectado").
+import fs from 'node:fs'
+import path from 'node:path'
+import pino from 'pino'
+import QRCode from 'qrcode'
+import makeWASocket, {
+  Browsers, DisconnectReason, makeCacheableSignalKeyStore, fetchLatestBaileysVersion,
+  getAggregateVotesInPollMessage, isJidGroup, jidNormalizedUser, BufferJSON
+} from 'baileys'
+
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+export class WhatsApp {
+  constructor({ dir, db, log, getSettings, auth }) {
+    Object.assign(this, { dir, db, log, getSettings, auth })
+    this.authDir = path.join(dir, 'auth')
+    this.state = 'starting' // starting | qr | connecting | open | logged_out
+    this.qr = null; this.qrRaw = null; this.me = null; this.lastError = ''
+    this.botSent = new Map() // ids enviados pelo robo (para diferenciar do dono digitando)
+    this.onMessage = async () => {}
+    this.onVote = async () => {}
+    this.retries = 0
+    this.connectedAt = 0
+  }
+
+  async start() {
+    const { state, saveCreds } = await this.auth.load()
+    let version
+    try { version = (await fetchLatestBaileysVersion()).version } catch { /* usa a versao embutida */ }
+    const logger = pino({ level: process.env.WA_LOG || 'silent' })
+    const sock = makeWASocket({
+      version, logger,
+      auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) },
+      browser: Browsers.macOS('Chrome'),
+      markOnlineOnConnect: false, // o celular continua recebendo as notificacoes normalmente
+      syncFullHistory: false,
+      generateHighQualityLinkPreview: false,
+      getMessage: async key => this.storedMessage(key.id)
+    })
+    this.sock = sock
+    sock.ev.on('creds.update', saveCreds)
+    sock.ev.on('connection.update', u => this.onConnection(u))
+    sock.ev.on('messages.upsert', ({ messages, type }) => { if (type === 'notify') for (const m of messages) this.onUpsert(m).catch(e => this.log.error('msg: ' + e.message)) })
+    sock.ev.on('messages.update', ups => { for (const u of ups) if (u.update?.pollUpdates) this.onPollUpdate(u).catch(e => this.log.error('voto: ' + e.message)) })
+  }
+
+  async onConnection({ connection, lastDisconnect, qr }) {
+    if (qr) {
+      this.state = 'qr'; this.qrRaw = qr
+      this.qr = await QRCode.toDataURL(qr, { margin: 1, width: 360 })
+    }
+    if (connection === 'connecting' && this.state !== 'qr') this.state = 'connecting'
+    if (connection === 'open') {
+      this.state = 'open'; this.qr = null; this.qrRaw = null; this.retries = 0; this.connectedAt = Date.now()
+      this.me = { id: jidNormalizedUser(this.sock.user?.id || ''), name: this.sock.user?.name || '' }
+      this.log.info(`✅ WhatsApp conectado: ${this.me.id.split('@')[0]}`)
+    }
+    if (connection === 'close') {
+      const code = lastDisconnect?.error?.output?.statusCode
+      this.lastError = lastDisconnect?.error?.message || ''
+      if (code === DisconnectReason.loggedOut) {
+        this.log.warn('WhatsApp desconectado pelo celular - conecte de novo')
+        this.state = 'logged_out'; this.me = null
+        await this.auth.clear()
+        await sleep(1500); return this.start()
+      }
+      this.state = 'connecting'
+      const wait = Math.min(60_000, 2000 * 2 ** Math.min(this.retries++, 5))
+      this.log.warn(`Conexão caiu (${code || this.lastError}). Reconectando em ${Math.round(wait / 1000)}s`)
+      await sleep(wait); return this.start()
+    }
+  }
+
+  /** Codigo de 8 letras para conectar SEM QR (WhatsApp > Aparelhos conectados > Conectar com número). */
+  async pairingCode(phone) {
+    const digits = String(phone).replace(/\D/g, '')
+    if (digits.length < 10) throw new Error('Número inválido. Use DDI + DDD + número, ex: 5511912345678')
+    if (this.state === 'open') throw new Error('Já está conectado')
+    if (!this.sock) throw new Error('Servidor iniciando, tente em alguns segundos')
+    for (let i = 0; i < 20 && this.state !== 'qr'; i++) await sleep(500)
+    const code = await this.sock.requestPairingCode(digits)
+    return code.match(/.{1,4}/g).join('-')
+  }
+
+  async logout() {
+    try { await this.sock?.logout() } catch { /* ja estava fora */ }
+    await this.auth.clear()
+  }
+
+  // ----------------------------------------------------------------- recebimento
+  textOf(msg) {
+    const m = msg.message || {}
+    const inner = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m.documentWithCaptionMessage?.message || m
+    return inner.conversation || inner.extendedTextMessage?.text || inner.imageMessage?.caption || inner.videoMessage?.caption ||
+      inner.buttonsResponseMessage?.selectedDisplayText || inner.listResponseMessage?.title || inner.templateButtonReplyMessage?.selectedDisplayText ||
+      inner.documentMessage?.caption || ''
+  }
+  chatKeyOf(key) {
+    const alt = key.remoteJidAlt && key.remoteJidAlt.endsWith('@s.whatsapp.net') ? key.remoteJidAlt : null
+    return jidNormalizedUser(alt || key.remoteJid)
+  }
+
+  async onUpsert(msg) {
+    const jid = msg.key?.remoteJid || ''
+    if (!msg.message || jid === 'status@broadcast' || jid.endsWith('@newsletter') || jid.endsWith('@broadcast')) return
+    if (msg.message.protocolMessage || msg.message.reactionMessage || msg.message.pollUpdateMessage) return
+    const group = isJidGroup(jid)
+    if (group && this.getSettings().ignoreGroups !== false) return
+    const chatKey = this.chatKeyOf(msg.key)
+    const text = this.textOf(msg)
+    if (msg.key.fromMe) {
+      if (this.botSent.has(msg.key.id)) return
+      // Voce respondeu pelo celular: o robo fica quieto nessa conversa por um tempo.
+      const st = this.getSettings()
+      if (st.pauseWhenOwnerReplies && text && !group) {
+        this.db.touchContact(chatKey, '', '')
+        this.db.setPaused(chatKey, Date.now() + (st.ownerPauseMinutes || 60) * 60_000)
+        this.log.info(`Você respondeu ${chatKey} pelo celular - robô pausado ${st.ownerPauseMinutes || 60} min`)
+      }
+      return
+    }
+    if (!text) return
+    const phone = chatKey.endsWith('@s.whatsapp.net') ? chatKey.split('@')[0] : ''
+    this.sock.readMessages([msg.key]).catch(() => {})
+    await this.onMessage({ chatKey, jid, name: msg.pushName || '', phone, text, id: msg.key.id, isGroup: group })
+  }
+
+  async onPollUpdate({ key, update }) {
+    const info = this.db.poll(key.id)
+    if (!info?.message) return
+    const message = JSON.parse(info.message, BufferJSON.reviver)
+    const votes = getAggregateVotesInPollMessage({ message, pollUpdates: update.pollUpdates }, this.me?.id)
+    const selected = votes.filter(v => v.voters.length > 0).map(v => v.name)
+    this.log.info(`🗳️ Voto na enquete (${info.chatKey}): ${selected.join(', ') || '(retirado)'}`)
+    await this.onVote(info.chatKey, info, selected)
+  }
+
+  storedMessage(id) {
+    const info = this.db.poll(id)
+    return info?.message ? JSON.parse(info.message, BufferJSON.reviver) : undefined
+  }
+
+  // ----------------------------------------------------------------- envio
+  async typing(jid, text) {
+    try {
+      await this.sock.presenceSubscribe(jid)
+      await this.sock.sendPresenceUpdate('composing', jid)
+      await sleep(Math.min(4000, 600 + String(text).length * 25))
+      await this.sock.sendPresenceUpdate('paused', jid)
+    } catch { /* presenca e so enfeite */ }
+  }
+  remember(id) {
+    this.botSent.set(id, Date.now())
+    if (this.botSent.size > 2000) this.botSent.delete(this.botSent.keys().next().value)
+    this.db.bumpDaily('sent'); this.db.save()
+  }
+  async send(chatKey, text) {
+    if (this.state !== 'open') { this.log.warn('WhatsApp offline - mensagem não enviada'); return false }
+    await this.typing(chatKey, text)
+    const r = await this.sock.sendMessage(chatKey, { text })
+    if (r?.key?.id) this.remember(r.key.id)
+    return true
+  }
+  async sendPoll(chatKey, title, options, multi, meta) {
+    if (this.state !== 'open') return false
+    try {
+      await this.typing(chatKey, title)
+      const values = [...new Set(options.map(o => o.slice(0, 100)))]
+      const r = await this.sock.sendMessage(chatKey, { poll: { name: title.slice(0, 255), values, selectableCount: multi ? 0 : 1 } })
+      if (!r?.key?.id) return false
+      this.remember(r.key.id)
+      this.db.putPoll(r.key.id, { chatKey, flowId: meta.flowId, stepId: meta.stepId, options: values, message: JSON.stringify(r.message, BufferJSON.replacer) })
+      return true
+    } catch (e) { this.log.warn('enquete: ' + e.message); return false }
+  }
+}

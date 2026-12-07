@@ -1,0 +1,67 @@
+// Configuracao enviada pelo app (aba Conversa + IA + ajustes). Mesmos nomes do app.
+import path from 'node:path'
+import { JsonStore } from './store.js'
+
+export const DEFAULTS = {
+  botEnabled: true,
+  flowsEnabled: true,
+  flows: [],
+  settings: {
+    reminderMinutes: 15,
+    reminderText: '⏰ {primeiro_nome}, ainda está por aí? É só responder a pergunta acima. 😊',
+    timeoutMinutes: 120,
+    invalidText: 'Não entendi 🤔 Responda com o *número* da opção (ex: 1).',
+    aiUnderstandAnswers: true,
+    humanKeywords: 'atendente, humano, falar com alguem, pessoa real',
+    humanMessage: '👤 Tudo bem! Um atendente vai continuar a conversa com você em breve.',
+    humanPauseMinutes: 120,
+    cancelKeywords: 'cancelar, sair, parar',
+    backKeywords: 'voltar, anterior',
+    restartKeywords: 'reiniciar, recomecar, começar de novo',
+    typingDelayMs: 1500,
+    respectWorkHours: false,
+    workHoursEnabled: false, workStartHour: 8, workEndHour: 18,
+    outsideHoursMessage: '',
+    ignoreGroups: true,
+    pauseWhenOwnerReplies: true,
+    ownerPauseMinutes: 60,
+    blocked: '',
+    timezone: 'America/Sao_Paulo'
+  },
+  ai: {
+    enabled: false, provider: 'gemini', model: '', apiKey: '', systemPrompt: '',
+    answerMode: 'all', commands: '/ia, !ia, bot', personaName: '', tone: 'simpático e direto',
+    rules: '', knowledge: '', examples: [], memoryTurns: 6, maxChars: 700, useEmojis: true,
+    useLeadContext: true, fallbackText: ''
+  }
+}
+
+export class Config {
+  constructor(dir, kv = null) {
+    this.s = new JsonStore(path.join(dir, 'config.json'), DEFAULTS, kv)
+    const d = this.s.data
+    d.settings = { ...DEFAULTS.settings, ...(d.settings || {}) }
+    d.ai = { ...DEFAULTS.ai, ...(d.ai || {}) }
+  }
+  get data() { return this.s.data }
+  /** Mescla o que veio do app. Chave da IA vazia = mantem a atual (o app pode nao reenviar). */
+  update(patch) {
+    const d = this.s.data
+    if (Array.isArray(patch.flows)) d.flows = patch.flows
+    for (const k of ['botEnabled', 'flowsEnabled']) if (typeof patch[k] === 'boolean') d[k] = patch[k]
+    if (patch.settings) d.settings = { ...d.settings, ...patch.settings }
+    if (patch.ai) {
+      const old = d.ai.apiKey || ''
+      d.ai = { ...d.ai, ...patch.ai }
+      if (!patch.ai.apiKey || patch.ai.apiKey === '•••') d.ai.apiKey = old
+    }
+    d.updatedAt = Date.now()
+    this.s.flush()
+  }
+  /** Versao sem segredos para mostrar no painel. */
+  publicView() {
+    const d = structuredClone(this.s.data)
+    d.ai.apiKey = d.ai.apiKey ? '•••' : ''
+    return d
+  }
+}

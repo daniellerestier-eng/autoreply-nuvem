@@ -1,0 +1,21 @@
+{
+  "name": "autoreply-nuvem",
+  "version": "1.0.0",
+  "description": "AutoReply Nuvem - robô de WhatsApp 24h",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "baileys": "7.1.1",
+    "pino": "^10.4.0",
+    "qrcode": "^1.5.4",
+    "redis": "^5.12.5"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "private": true
+}

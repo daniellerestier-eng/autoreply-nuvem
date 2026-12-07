@@ -1,0 +1,27 @@
+# Render.com - 1 clique: servidor gratis + banco gratis (guarda o login do WhatsApp).
+services:
+  - type: web
+    name: autoreply-nuvem
+    runtime: node
+    plan: free
+    region: virginia
+    buildCommand: npm ci --omit=dev --no-audit --no-fund
+    startCommand: node --max-old-space-size=384 src/main.js
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATA_DIR
+        value: /tmp/arn
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: autoreply-dados
+          property: connectionString
+  - type: keyvalue
+    name: autoreply-dados
+    plan: free
+    region: virginia
+    maxmemoryPolicy: noeviction
+    ipAllowList: []

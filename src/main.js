@@ -11,7 +11,7 @@ import { WhatsApp } from './wa.js'
 import { startHttp } from './server.js'
 import { openKv, authBackend } from './kv.js'
 
-const VERSION = '1.1.2'
+const VERSION = '1.2.0'
 const DATA = path.resolve(process.env.DATA_DIR || './data')
 fs.mkdirSync(DATA, { recursive: true })
 const log = makeLog()
@@ -48,6 +48,7 @@ wa.onMessage = async m => {
   await engine.handle(m)
 }
 wa.onVote = (chatKey, info, selected) => engine.handleVote(chatKey, info, selected)
+wa.transcribe = (buf, mime) => ai.isConfigured() ? ai.transcribe(buf, mime) : null
 
 startHttp({ port: +(process.env.PORT || 80), getToken: () => token, claim: async () => { if (token) return null; const t = newToken(); await saveToken(t); log.info('Senha criada pelo app'); return t }, wa, cfg, db, engine, log, version: VERSION })
 wa.start().catch(e => { log.error('Falha ao iniciar WhatsApp: ' + e.message); process.exit(1) })

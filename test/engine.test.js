@@ -105,3 +105,20 @@ test('voto antigo (outra etapa) é ignorado', async () => {
   assert.equal(out.length, 2)
   engine.stop()
 })
+
+test('áudio (sem transcrição) também inicia a conversa', async () => {
+  const { out, engine } = setup()
+  await engine.handle({ chatKey: '5511999@s.whatsapp.net', name: 'Maria', phone: '', text: '🎤 [áudio]', media: 'audio' })
+  await engine.drain()
+  assert.equal(out[0].t, 'Olá, Maria! 👋'); assert.equal(out[1].type, 'poll')
+  engine.stop()
+})
+
+test('áudio transcrito responde a enquete ("quero comprar")', async () => {
+  const { out, engine, msg } = setup()
+  await msg('oi')
+  engine.db.session('5511999@s.whatsapp.net').updatedAt -= 10_000
+  await msg('ah eu quero comprar')
+  assert.equal(out.at(-1).t, 'Qual seu e-mail?\n_(ex: nome@email.com)_')
+  engine.stop()
+})

@@ -29,6 +29,31 @@ export class Ai {
     return j.choices?.[0]?.message?.content || null
   }
 
+  /** Transcreve audio (Gemini ou OpenAI). Retorna texto ou null. */
+  async transcribe(buf, mime = 'audio/ogg') {
+    const a = this.c.ai
+    if (!a.apiKey) return null
+    try {
+      if (a.provider === 'openai') {
+        const fd = new FormData()
+        fd.append('file', new Blob([buf], { type: mime }), 'audio.ogg')
+        fd.append('model', 'gpt-4o-mini-transcribe'); fd.append('language', 'pt')
+        const r = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: `Bearer ${a.apiKey}` }, body: fd, signal: AbortSignal.timeout(45000) })
+        if (!r.ok) throw new Error('HTTP ' + r.status)
+        return (await r.json()).text?.trim() || null
+      }
+      if (a.provider !== 'gemini' && ENDPOINTS[a.provider]) return null // DeepSeek nao ouve audio
+      const model = a.model || 'gemini-2.5-flash'
+      const j = await post(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        contents: [{ role: 'user', parts: [
+          { text: 'Transcreva este áudio de WhatsApp em português do Brasil. Responda SOMENTE com o texto falado, sem comentários.' },
+          { inline_data: { mime_type: mime.split(';')[0], data: Buffer.from(buf).toString('base64') } }
+        ] }]
+      }, { 'x-goog-api-key': a.apiKey })
+      return j.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim() || null
+    } catch (e) { this.log.warn('Transcrição falhou: ' + e.message); return null }
+  }
+
   async ask(system, user, retries = 1) {
     if (!this.c.ai.apiKey) return null
     for (let i = 0; i <= retries; i++) {

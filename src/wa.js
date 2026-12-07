@@ -6,7 +6,7 @@ import pino from 'pino'
 import QRCode from 'qrcode'
 import makeWASocket, {
   Browsers, DisconnectReason, makeCacheableSignalKeyStore, fetchLatestBaileysVersion,
-  isJidGroup, jidNormalizedUser, BufferJSON
+  isJidGroup, jidNormalizedUser, BufferJSON, downloadMediaMessage
 } from 'baileys'
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -96,6 +96,20 @@ export class WhatsApp {
       inner.buttonsResponseMessage?.selectedDisplayText || inner.listResponseMessage?.title || inner.templateButtonReplyMessage?.selectedDisplayText ||
       inner.documentMessage?.caption || ''
   }
+  /** Tipo de midia sem texto: audio, imagem, video, figurinha... */
+  mediaOf(msg) {
+    const m = msg.message || {}
+    const inner = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m
+    if (inner.audioMessage) return { kind: 'audio', label: '🎤 [áudio]', mime: inner.audioMessage.mimetype || 'audio/ogg' }
+    if (inner.imageMessage) return { kind: 'image', label: '📷 [foto]' }
+    if (inner.videoMessage) return { kind: 'video', label: '🎥 [vídeo]' }
+    if (inner.stickerMessage) return { kind: 'sticker', label: '😀 [figurinha]' }
+    if (inner.documentMessage) return { kind: 'document', label: '📄 [documento]' }
+    if (inner.locationMessage || inner.liveLocationMessage) return { kind: 'location', label: '📍 [localização]' }
+    if (inner.contactMessage || inner.contactsArrayMessage) return { kind: 'contact', label: '👤 [contato]' }
+    return null
+  }
+
   chatKeyOf(key) {
     const alt = key.remoteJidAlt && key.remoteJidAlt.endsWith('@s.whatsapp.net') ? key.remoteJidAlt : null
     return jidNormalizedUser(alt || key.remoteJid)
@@ -120,10 +134,23 @@ export class WhatsApp {
       }
       return
     }
-    if (!text) return
+    let finalText = text
+    let media = null
+    if (!finalText) {
+      media = this.mediaOf(msg)
+      if (!media) return
+      finalText = media.label
+      if (media.kind === 'audio' && this.transcribe) {
+        try {
+          const buf = await downloadMediaMessage(msg, 'buffer', {}, { logger: undefined, reuploadRequest: this.sock.updateMediaMessage })
+          const t = buf?.length && buf.length < 15_000_000 ? await this.transcribe(buf, media.mime) : null
+          if (t) { finalText = t; this.log.info(`🎤 Áudio transcrito: "${t.slice(0, 80)}"`) }
+        } catch (e) { this.log.warn('Áudio não baixado: ' + e.message) }
+      }
+    }
     const phone = chatKey.endsWith('@s.whatsapp.net') ? chatKey.split('@')[0] : ''
     this.sock.readMessages([msg.key]).catch(() => {})
-    await this.onMessage({ chatKey, jid, name: msg.pushName || '', phone, text, id: msg.key.id, isGroup: group })
+    await this.onMessage({ chatKey, jid, name: msg.pushName || '', phone, text: finalText, media: media?.kind || null, id: msg.key.id, isGroup: group })
   }
 
   async onPollUpdate({ key, update }) {

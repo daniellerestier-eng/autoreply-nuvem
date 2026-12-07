@@ -1,11 +1,12 @@
 // Conexao com o WhatsApp via Baileys (protocolo do WhatsApp Web / "aparelho conectado").
 import fs from 'node:fs'
+import crypto from 'node:crypto'
 import path from 'node:path'
 import pino from 'pino'
 import QRCode from 'qrcode'
 import makeWASocket, {
   Browsers, DisconnectReason, makeCacheableSignalKeyStore, fetchLatestBaileysVersion,
-  getAggregateVotesInPollMessage, isJidGroup, jidNormalizedUser, BufferJSON
+  isJidGroup, jidNormalizedUser, BufferJSON
 } from 'baileys'
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -128,9 +129,14 @@ export class WhatsApp {
   async onPollUpdate({ key, update }) {
     const info = this.db.poll(key.id)
     if (!info?.message) return
-    const message = JSON.parse(info.message, BufferJSON.reviver)
-    const votes = getAggregateVotesInPollMessage({ message, pollUpdates: update.pollUpdates }, this.me?.id)
-    const selected = votes.filter(v => v.voters.length > 0).map(v => v.name)
+    // O voto traz o SHA-256 de cada opcao marcada. Comparamos em hexadecimal (a funcao da
+    // Baileys compara via toString() e falha quando o voto chega como Uint8Array -> "Unknown").
+    const names = info.options || []
+    const byHash = new Map(names.map(n => [crypto.createHash('sha256').update(Buffer.from(n)).digest('hex'), n]))
+    const last = update.pollUpdates[update.pollUpdates.length - 1]
+    const raw = last?.vote?.selectedOptions || []
+    const selected = raw.map(h => byHash.get(Buffer.from(h).toString('hex'))).filter(Boolean)
+    if (raw.length && !selected.length) this.log.warn(`Voto não reconhecido (${raw.length} opção/ões)`)
     this.log.info(`🗳️ Voto na enquete (${info.chatKey}): ${selected.join(', ') || '(retirado)'}`)
     await this.onVote(info.chatKey, info, selected)
   }

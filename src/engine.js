@@ -212,7 +212,8 @@ export class Engine {
     }
     this.log.info(`${s.chatKey} escolheu ${chosen.map(o => o.text).join(', ')}`)
     if (chosen.some(o => o.human)) { this.db.saveSession(s); this.handoff(s.chatKey, flow, s, !chosen.some(o => (o.reply || '').trim())); return }
-    if (chosen.some(o => o.end)) { this.finish(flow, s); return }
+    // Varias opcoes marcadas: so encerra se TODAS encerram
+    if (chosen.every(o => o.end)) { this.finish(flow, s); return }
     const jump = chosen.find(o => o.goto)?.goto
     const next = jump === 'end' ? Infinity : jump && this.stepIndex(flow, jump) >= 0 ? this.stepIndex(flow, jump) : this.nextIndex(flow, step, idx)
     this.goTo(flow, s, next)

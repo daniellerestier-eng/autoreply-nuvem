@@ -69,6 +69,7 @@ export function startHttp({ port, getToken, claim, wa, cfg, db, engine, log, ver
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x')
     if (req.method === 'OPTIONS') return send(res, 204, '')
+    if (req.method === 'GET' && ['/site', '/site/', '/criar'].includes(url.pathname)) return send(res, 200, fs.readFileSync(path.join(path.dirname(PANEL), 'site.html'), 'utf8'), 'text/html; charset=utf-8')
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) return send(res, 200, fs.readFileSync(PANEL, 'utf8'), 'text/html; charset=utf-8')
     if (url.pathname === '/health') return send(res, 200, { ok: true, claimable: !getToken() })
     // Primeira conexao (Render): o app cria a senha. Depois disso fica bloqueado.

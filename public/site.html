@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AutoReply Nuvem</title>
+<meta name="claude:search" content="Página de apresentação do AutoReply Nuvem, um robô de atendimento para WhatsApp com enquetes e IA. Explica em três passos como criar um servidor privado com um clique, conectar o número e editar a conversa pelo navegador ou pelo app Android. Visual escuro verde-azulado com um celular mostrando uma conversa com enquete.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: direto, confiante, para pequeno negócio que quer vender no automático
+   IDEA: a página se comporta como a própria conversa: um celular que atende sozinho
+   PICTURE: celular grande com boas-vindas, enquete nativa sendo votada e resumo final
+   COLOUR/TYPE: verde-petróleo profundo, menta de destaque, branco; Manrope 800 + 400
+   LAYOUT: herói com celular, faixa de 3 passos, privacidade, recursos, FAQ, rodapé */
+:root{color-scheme:light dark;--bg:light-dark(#f3f7f5,#08201d);--bg2:light-dark(#ffffff,#0c2b27);--ink:light-dark(#0d2420,#e8f4f0);--mut:light-dark(#4c6660,#9dbdb5);--line:light-dark(#d5e3de,#1b4740);--acc:#2fe08a;--acc-ink:#04261a;--deep:#08201d;--warn:light-dark(#8a5a00,#ffc857)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Manrope,system-ui,sans-serif;overflow-x:clip}
+a{color:inherit}
+.band{padding:clamp(36px,5vw,80px) max(5vw,16px)}.in{max-width:1180px;margin:0 auto}
+nav{display:flex;align-items:center;gap:14px;padding:16px max(5vw,16px);max-width:1280px;margin:0 auto;flex-wrap:wrap}
+.mark{width:36px;height:36px;border-radius:11px;background:var(--acc);display:grid;place-items:center}
+.brand{font-weight:800;font-size:18px}.sp{flex:1}
+nav a.l{text-decoration:none;color:var(--mut);font-weight:600;padding:10px 6px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;padding:12px 22px;border-radius:14px;font:800 16px Manrope,sans-serif;text-decoration:none;border:0;cursor:pointer;background:var(--acc);color:var(--acc-ink);box-shadow:0 10px 30px -10px #2fe08a99}
+.btn.sec{background:transparent;color:var(--ink);box-shadow:none;border:1.5px solid var(--line)}
+.btn:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.hero{background:var(--deep);color:#e8f4f0;position:relative;overflow:hidden}
+.hero:before{content:"";position:absolute;inset:-30% -10% auto auto;width:70vw;height:70vw;background:radial-gradient(circle,#1f8f6655,transparent 60%)}
+.hero nav{color:#e8f4f0}.hero nav a.l{color:#9dbdb5}
+.hgrid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:clamp(24px,4vw,64px);align-items:center;position:relative}
+h1{font-size:clamp(34px,5vw,52px);line-height:1.05;margin:0 0 18px;text-wrap:balance;font-weight:800}
+h2{font-size:clamp(28px,3.6vw,38px);line-height:1.1;margin:0 0 14px;text-wrap:balance}
+h3{font-size:19px;margin:0 0 6px}
+.lead{font-size:18px;color:#b9d6ce;max-width:34em;margin:0 0 26px}
+.cta{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.small{font-size:14px;color:#9dbdb5;margin-top:14px}
+.phone{justify-self:center;width:min(360px,100%);aspect-ratio:9/18.5;background:#0f1a18;border-radius:44px;padding:12px;box-shadow:0 40px 80px -30px #000,inset 0 0 0 2px #2b4d46;position:relative}
+.scr{height:100%;border-radius:34px;background:#0b141a;overflow:hidden;display:flex;flex-direction:column}
+.bar{background:#1f2c34;padding:14px 14px 12px;display:flex;gap:10px;align-items:center;font-size:14px}
+.av{width:34px;height:34px;border-radius:50%;background:var(--acc);display:grid;place-items:center;flex:none}
+.bar small{display:block;color:var(--acc);font-size:12px}
+.msgs{flex:1;padding:14px 12px;display:flex;flex-direction:column;gap:8px;font-size:13.5px;line-height:1.4;overflow:hidden}
+.m{max-width:84%;padding:8px 11px;border-radius:12px;background:#1f2c34;color:#e9edef;opacity:0;transform:translateY(8px);animation:in .5s forwards}
+.m.me{align-self:flex-end;background:#005c4b}
+.pl b{display:block;margin-bottom:4px}.pl i{display:block;font-style:normal;color:#8696a0;font-size:12px;margin-bottom:6px}
+.op{display:flex;align-items:center;gap:9px;padding:5px 0}.op span{width:16px;height:16px;border-radius:50%;border:2px solid #8696a0;flex:none}
+.op.on span{border-color:var(--acc);background:radial-gradient(var(--acc) 45%,transparent 50%)}
+.m:nth-child(1){animation-delay:.2s}.m:nth-child(2){animation-delay:.9s}.m:nth-child(3){animation-delay:1.7s}.m:nth-child(4){animation-delay:2.4s}.m:nth-child(5){animation-delay:3.1s}.m:nth-child(6){animation-delay:3.8s}
+@keyframes in{to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.m{animation:none;opacity:1;transform:none}}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;counter-reset:s}
+.step{background:var(--bg2);border:1px solid var(--line);border-radius:20px;padding:24px}
+.step .n{width:42px;height:42px;border-radius:12px;background:var(--acc);color:var(--acc-ink);font-weight:800;font-size:20px;display:grid;place-items:center;margin-bottom:14px}
+.step p,.feat p{color:var(--mut);margin:0}
+.priv{background:var(--bg2);border-block:1px solid var(--line)}
+.pgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center}
+.vault{border-radius:22px;background:var(--deep);color:#e8f4f0;padding:26px;font-size:15px}
+.row{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid #1b4740}.row:first-child{border:0}
+.row svg{flex:none;margin-top:2px}
+.feats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.feat{padding:22px;border-radius:18px;background:var(--bg2);border:1px solid var(--line)}
+.feat svg{margin-bottom:10px}
+.have{display:flex;gap:10px;flex-wrap:wrap;margin-top:18px}.have input{flex:1 1 260px;min-height:48px;font:16px Manrope,sans-serif;border-radius:14px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:10px 14px}
+details{border-bottom:1px solid var(--line);padding:16px 0}summary{font-weight:800;cursor:pointer;font-size:17px;list-style:none;display:flex;justify-content:space-between;gap:12px}
+summary:after{content:"+";color:var(--acc);font-size:22px;line-height:1}details[open] summary:after{content:"–"}
+details p{color:var(--mut);margin:10px 0 0;max-width:62em}
+.note{border-left:4px solid var(--warn);padding:12px 16px;background:var(--bg2);border-radius:0 12px 12px 0;color:var(--ink);margin-top:22px}
+footer{background:var(--deep);color:#9dbdb5;font-size:14px}
+@media(max-width:860px){.hgrid,.pgrid{grid-template-columns:minmax(0,1fr)}.steps,.feats{grid-template-columns:minmax(0,1fr)}.phone{width:min(320px,100%)}}
+@media(max-width:600px){nav a.l{display:none}.lead{font-size:17px}}
+</style></head><body>
+<header class="hero">
+ <nav><div class="mark"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#04261a" stroke-width="2.4" stroke-linecap="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M9 10h.01M15 10h.01"/></svg></div><span class="brand">AutoReply Nuvem</span><span class="sp"></span>
+  <a class="l" href="#como">Como funciona</a><a class="l" href="#privacidade">Privacidade</a><a class="l" href="#duvidas">Dúvidas</a></nav>
+ <div class="band" style="padding-top:clamp(16px,3vw,40px)"><div class="in hgrid">
+  <div>
+   <h1>Seu WhatsApp atendendo sozinho, 24h, com o celular desligado.</h1>
+   <p class="lead">Boas-vindas, enquetes de verdade do WhatsApp, perguntas e IA. Você cria o <b>seu próprio servidor</b> com um clique: só você tem acesso às conversas e aos clientes.</p>
+   <div class="cta"><a class="btn deploy" href="#" target="_blank" rel="noopener">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M6 9l6-6 6 6M5 21h14"/></svg>Criar meu servidor grátis</a>
+    <a class="btn sec" href="#como" style="color:#e8f4f0;border-color:#2b5a52">Ver os 3 passos</a></div>
+   <p class="small">Grátis no Render · sem cartão para começar · leva uns 3 minutos</p>
+  </div>
+  <div class="phone" aria-label="Exemplo de conversa automática"><div class="scr">
+   <div class="bar"><div class="av"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#04261a" stroke-width="2.4"><circle cx="12" cy="9" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></div><div>Sua Loja<small>online</small></div></div>
+   <div class="msgs">
+    <div class="m me">Oi, vocês têm horário amanhã?</div>
+    <div class="m">Olá, Marina! Boa noite! Vou te fazer 2 perguntinhas rápidas.</div>
+    <div class="m pl"><b>Qual serviço você procura?</b><i>Selecione uma opção</i>
+     <div class="op"><span></span>Corte</div><div class="op on"><span></span>Coloração</div><div class="op"><span></span>Falar com atendente</div></div>
+    <div class="m">Ótima escolha! Qual período fica melhor: manhã ou tarde?</div>
+    <div class="m me">tarde</div>
+    <div class="m">Anotado, Marina ✅ Coloração à tarde. Em instantes confirmamos o horário!</div>
+   </div></div></div>
+ </div></div>
+</header>
+
+<section class="band" id="como"><div class="in">
+ <h2>Pronto em 3 passos</h2><p style="color:var(--mut);margin:0 0 26px;max-width:40em">Nada de programar ou instalar. O servidor é criado na sua conta gratuita do Render e já vem com o painel completo do AutoReply.</p>
+ <div class="steps">
+  <div class="step"><div class="n">1</div><h3>Crie o servidor</h3><p>Clique em <b>Criar meu servidor</b>, entre no Render (dá para usar a conta do Google ou GitHub) e toque em <b>Deploy Blueprint</b>. Espere ficar verde.</p></div>
+  <div class="step"><div class="n">2</div><h3>Crie seu acesso privado</h3><p>Abra o endereço <b>…onrender.com</b> que o Render mostrar e toque em <b>Criar meu acesso privado</b>. A partir daí só você entra. Guarde o código que aparece.</p></div>
+  <div class="step"><div class="n">3</div><h3>Conecte o WhatsApp</h3><p>Digite seu número, receba um código de 8 letras e coloque em <b>WhatsApp → Aparelhos conectados → Conectar com número</b>. Pronto, já está respondendo.</p></div>
+ </div>
+ <div class="cta" style="margin-top:26px"><a class="btn deploy" href="#" target="_blank" rel="noopener">Criar meu servidor grátis</a></div>
+ <div class="have" id="entrar"><input id="srv" placeholder="Já tenho: cole o endereço do meu servidor (https://….onrender.com)" autocomplete="url"><a class="btn sec" id="go" href="#" target="_blank" rel="noopener">Abrir meu painel</a></div>
+</div></section>
+
+<section class="band priv" id="privacidade"><div class="in pgrid">
+ <div><h2>Privacidade de verdade: o servidor é seu</h2>
+  <p style="color:var(--mut)">Cada pessoa tem o próprio servidor, na própria conta. Não existe um sistema central guardando a conversa de todo mundo.</p>
+  <p style="color:var(--mut)">O primeiro acesso cria uma senha só sua. Quem não tem o código de acesso não vê nada, nem o criador do AutoReply.</p></div>
+ <div class="vault">
+  <div class="row"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2fe08a" stroke-width="2"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><div><b>Senha criada no primeiro acesso</b><br>Depois disso o servidor recusa qualquer outro cadastro.</div></div>
+  <div class="row"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2fe08a" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h10"/></svg><div><b>Clientes e respostas ficam com você</b><br>Guardados no banco do seu servidor. Baixe em planilha quando quiser.</div></div>
+  <div class="row"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2fe08a" stroke-width="2"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/></svg><div><b>Chave da IA protegida</b><br>Nunca aparece no painel nem vai junto ao compartilhar uma conversa.</div></div>
+  <div class="row"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#2fe08a" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><div><b>Desconecte quando quiser</b><br>Um botão tira o WhatsApp do servidor. Apagar o serviço no Render apaga tudo.</div></div>
+ </div>
+</div></section>
+
+<section class="band"><div class="in">
+ <h2>Tudo do app, agora no navegador</h2><p style="color:var(--mut);margin:0 0 26px;max-width:42em">Edite pelo computador ou pelo celular. O app Android e o site ficam sincronizados.</p>
+ <div class="feats">
+  <div class="feat"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1fb873" stroke-width="2"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><h3>Enquetes nativas</h3><p>O cliente toca na opção, como numa enquete normal do WhatsApp, e o robô segue para a próxima etapa.</p></div>
+  <div class="feat"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1fb873" stroke-width="2"><path d="M12 3a7 7 0 0 0-4 12.7V19h8v-3.3A7 7 0 0 0 12 3zM9 22h6"/></svg><h3>IA treinada por você</h3><p>Gemini, ChatGPT ou DeepSeek respondendo com seus preços, horários e regras. Entende até áudio.</p></div>
+  <div class="feat"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1fb873" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 4v16"/></svg><h3>Clientes em planilha</h3><p>Cada resposta vira uma linha com nome, telefone e o que a pessoa escolheu.</p></div>
+  <div class="feat"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1fb873" stroke-width="2"><path d="M4 12h12M12 6l6 6-6 6"/></svg><h3>Chama o atendente</h3><p>Uma opção ou palavra passa a conversa para você e o robô fica quieto naquele contato.</p></div>
+  <div class="feat"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1fb873" stroke-width="2"><path d="M8 12l3 3 5-6"/><circle cx="12" cy="12" r="9"/></svg><h3>Teste antes</h3><p>Um simulador no painel mostra exatamente o que o cliente vai receber.</p></div>
+  <div class="feat"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1fb873" stroke-width="2"><path d="M4 12v7h16v-7M12 3v12M7 8l5-5 5 5"/></svg><h3>Compartilhe com um código</h3><p>Copie um código e outra pessoa importa a mesma conversa, idêntica, em segundos.</p></div>
+ </div>
+</div></section>
+
+<section class="band" id="duvidas" style="padding-top:0"><div class="in" style="max-width:860px">
+ <h2>Dúvidas</h2>
+ <details><summary>Preciso deixar o celular ligado?</summary><p>Não. O servidor fica conectado como um "aparelho conectado" do WhatsApp e responde mesmo com o celular desligado. O celular só precisa entrar na internet de vez em quando (o WhatsApp desconecta aparelhos após cerca de 14 dias sem o celular principal).</p></details>
+ <details><summary>É grátis mesmo?</summary><p>O plano gratuito do Render serve para começar. Ele dorme quando ninguém acessa, e o AutoReply se mantém acordado sozinho. Se o volume crescer, dá para mudar para um plano pago no próprio Render.</p></details>
+ <details><summary>Perdi o código de acesso. E agora?</summary><p>No Render, abra o serviço → Environment → adicione a variável TOKEN com uma senha nova e salve. O painel passa a aceitar essa senha.</p></details>
+ <details><summary>Como uso junto com o app Android?</summary><p>No painel, abra Mais → App Android e copie o código. No app, vá em Mais → Nuvem 24h, cole e toque em Conectar. O que você muda em um aparece no outro.</p></details>
+ <details><summary>Posso usar em vários números?</summary><p>Cada servidor atende um número. Para outro número, crie outro servidor com o mesmo botão.</p></details>
+ <div class="note"><b>Importante:</b> o AutoReply usa a conexão de aparelho conectado, que não é a API oficial do WhatsApp. Use de preferência um número secundário, evite mensagens em massa para quem não falou com você e responda só quem te procurou.</div>
+</div></section>
+
+<footer class="band" style="padding-block:28px"><div class="in" style="display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between">
+ <span>AutoReply Nuvem · servidor privado para cada usuário</span><a href="#como" style="color:#2fe08a">Criar meu servidor</a></div></footer>
+<script>{
+const REPO='https://github.com/daniellerestier-eng/autoreply-nuvem'
+const DEPLOY='https://render.com/deploy?repo='+REPO
+for(const a of document.querySelectorAll('a.deploy'))a.href=DEPLOY
+const srv=document.getElementById('srv'),go=document.getElementById('go')
+const fix=()=>{let v=srv.value.trim();if(!v){go.href='#entrar';return}if(!/^https?:\/\//.test(v))v='https://'+v;go.href=v.replace(/#.*$/,'')}
+srv.addEventListener('input',fix);fix()
+}</script>
+</body></html>

@@ -11,7 +11,7 @@ import { WhatsApp } from './wa.js'
 import { startHttp } from './server.js'
 import { openKv, authBackend } from './kv.js'
 
-const VERSION = '1.3.0'
+const VERSION = '1.3.1'
 const DATA = path.resolve(process.env.DATA_DIR || './data')
 fs.mkdirSync(DATA, { recursive: true })
 const log = makeLog()
@@ -23,7 +23,9 @@ let token = process.env.TOKEN || (kv ? await kv.get('arn:token') : (fs.existsSyn
 const newToken = () => crypto.randomBytes(9).toString('base64url')
 const saveToken = async t => { token = t; if (kv) await kv.set('arn:token', t); else fs.writeFileSync(tokenFile, t, { mode: 0o600 }) }
 // Servidor proprio (instalador): cria a senha na hora, como antes.
-if (!token && !kv && !process.env.CLAIM) await saveToken(newToken())
+// No Render nunca cria sozinha: a pessoa cria no 1o acesso (mesmo se o Redis demorar).
+if (!token && !kv && !process.env.CLAIM && !process.env.RENDER) await saveToken(newToken())
+if (token && !process.env.TOKEN) log.info('Painel protegido por senha. Esqueceu? Render → Environment → TOKEN = nova senha')
 
 const db = new BotDb(DATA, kv && { client: kv, key: 'arn:db', raw: await kv.get('arn:db') })
 const cfg = new Config(DATA, kv && { client: kv, key: 'arn:config', raw: await kv.get('arn:config') })

@@ -11,7 +11,9 @@ export async function openKv(log) {
   const { createClient } = await import('redis')
   const c = createClient({ url, socket: { reconnectStrategy: n => Math.min(500 * n, 5000) } })
   c.on('error', e => log?.warn('Redis: ' + e.message))
-  await c.connect()
+  for (let i = 1; ; i++) {
+    try { await c.connect(); break } catch (e) { if (i >= 8) throw e; log?.warn(`Redis ainda ligando (${i})…`); await new Promise(r => setTimeout(r, 3000)) }
+  }
   log?.info('Dados salvos no Redis (sobrevivem a reinícios)')
   return c
 }

@@ -93,16 +93,18 @@ const appCode=()=>location.origin+'#'+T
 async function boot(){
  if(T){try{await refresh();await loadCfg();$('#tabs').classList.remove('hide');go(tab);return}catch(e){if(!T){}else{V().innerHTML=`<div class="card"><b>Servidor acordando…</b><p class="mut">${esc(e.message)}. Tentando de novo.</p></div>`;setTimeout(boot,4000);return}}}
  $('#tabs').classList.add('hide')
- let h={};try{h=await (await fetch('/health')).json()}catch{}
+ let h=null;try{h=await (await fetch('/health')).json()}catch{}
+ if(!h){V().innerHTML=`<div class="card center" style="margin-top:20px"><div style="font-size:46px">⏳</div><h1>Servidor acordando…</h1><p class="mut">Leva até 1 minuto na primeira vez. Esta tela atualiza sozinha.</p></div>`;setTimeout(boot,4000);return}
  if(h.claimable){V().innerHTML=`<div class="card hero center" style="margin-top:20px"><div style="font-size:54px">🔐</div><h1>Seu servidor está pronto!</h1>
   <p class="sub">Este servidor é <b>só seu</b>. Crie o seu acesso privado: depois disso, ninguém mais consegue entrar aqui.</p>
   <button class="btn big" id="claim">✨ Criar meu acesso privado</button></div>
   <div class="card"><b>🛡️ Privacidade</b><p class="mut">Suas conversas, clientes e chaves ficam guardados apenas neste servidor (na sua conta). Ninguém mais tem acesso, nem o criador do AutoReply.</p></div>`
   $('#claim').onclick=async()=>{const r=await (await fetch('/api/claim',{method:'POST'})).json();if(!r.token)return toast(r.error);T=r.token;localStorage.arToken=T;await boot();tab='more';go('welcome')}
   return}
- V().innerHTML=`<div class="card" style="margin-top:20px"><h1>🔑 Entrar</h1><p class="sub">Cole o <b>código de acesso</b> (https://…#senha) ou só a senha.</p>
-  <input id="tk" placeholder="https://seu-servidor.onrender.com#senha" autocomplete="off"><div style="height:10px"></div><button class="btn big" id="enter">Entrar</button></div>`
- $('#enter').onclick=()=>{const v=$('#tk').value.trim();T=v.includes('#')?v.split('#').pop():v;localStorage.arToken=T;boot()}
+ V().innerHTML=`<div class="card" style="margin-top:20px"><h1>🔑 Entrar no painel</h1><p class="sub">Este servidor já tem dono. Digite a <b>senha de acesso</b> que apareceu quando o acesso foi criado.</p>
+  <input id="tk" placeholder="Senha de acesso (ex: Ab3dE-fG9hIj)" autocomplete="current-password"><div style="height:10px"></div><button class="btn big" id="enter">Entrar</button></div>
+  <div class="card"><b>Não tem a senha?</b><p class="mut">• Se você criou este servidor: no <b>Render</b> abra o serviço → <b>Environment</b> → <b>Add Environment Variable</b> → nome <b>TOKEN</b>, valor = uma senha nova → <b>Save</b>. Espere 1 minuto e entre com essa senha.<br>• Se este link é de outra pessoa: crie o <b>seu próprio servidor</b> pelo botão "Criar meu servidor grátis". Cada pessoa tem o seu.</p></div>`
+ $('#enter').onclick=()=>{const v=$('#tk').value.trim();if(!v)return;T=v.includes('#')?v.split('#').pop():v.replace(/^.*token=/,'');localStorage.arToken=T;boot()}
 }
 async function refresh(){S=await api('/api/status');const on=S.state==='open'
  $('#dot').className='dot '+(on?(S.botEnabled?'on':'wait'):S.state==='qr'||S.state==='logged_out'?'wait':'bad')

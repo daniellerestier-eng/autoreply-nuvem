@@ -21,7 +21,8 @@ button{background:var(--acc);color:#04210f;border:0;font-weight:650;cursor:point
 </style></head><body><main>
 <h1>☁️ AutoReply Nuvem</h1>
 <div id="login" class="card"><div class="big">Entrar</div><p class="mut">Cole a senha (token) que apareceu no final da instalação.</p>
-<div class="row"><input id="tok" class="grow" placeholder="token" autocomplete="off"><button onclick="saveTok()">Entrar</button></div><p id="lerr" class="mut"></p></div>
+<div class="row"><input id="tok" class="grow" placeholder="token" autocomplete="off"><button onclick="saveTok()">Entrar</button></div><p id="lerr" class="mut"></p>
+<button id="claim" class="hide" onclick="claim()">✨ Servidor novo: criar minha senha</button></div>
 <div id="app" class="hide">
  <div class="card"><div class="row"><span id="dot" class="dot"></span><div class="grow"><div id="st" class="big">…</div><div id="sub" class="mut"></div></div>
   <button id="bot" class="sec" onclick="toggleBot()">…</button></div></div>
@@ -42,6 +43,8 @@ const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[
 function show(ok){$('login').classList.toggle('hide',ok);$('app').classList.toggle('hide',!ok)}
 function saveTok(){T=$('tok').value.trim();localStorage.tok=T;tick()}
 let S={}
+async function claim(){const r=await (await fetch('/api/claim',{method:'POST'})).json();if(r.token){T=r.token;localStorage.tok=T;alert('Sua senha: '+T+'\nGuarde. No app basta colar o endereço deste site.');tick()}else alert(r.error)}
+fetch('/health').then(r=>r.json()).then(h=>$('claim').classList.toggle('hide',!h.claimable))
 async function tick(){try{S=await api('/api/status');show(true)}catch(e){$('lerr').textContent=e.message;return}
  const on=S.state==='open';$('dot').className='dot '+(on?'on':S.state==='qr'?'qr':'')
  $('st').textContent=on?(S.botEnabled?'🟢 Respondendo 24h':'⏸️ Conectado, robô pausado'):S.state==='qr'?'Aguardando conexão do WhatsApp':'Conectando…'
@@ -56,5 +59,5 @@ async function logout(){if(confirm('Desconectar este WhatsApp da nuvem?')){await
 function bub(t,me){const d=document.createElement('div');d.className='bubble'+(me?' me':'');d.textContent=t;$('chat').appendChild(d);$('chat').scrollTop=1e9}
 async function tsend(){const t=$('tin').value.trim();if(!t)return;$('tin').value='';bub(t,true);const r=await api('/api/test',{text:t,session:'web'});for(const x of r.replies)bub(x.type==='poll'?`📊 ${x.title}\n`+x.options.map((o,i)=>`◯ ${o}`).join('\n')+(x.multi?'\n(várias opções)':''):x.text)}
 async function treset(){await api('/api/test',{reset:true,session:'web'});$('chat').innerHTML=''}
-if(T){tick();slow()}setInterval(()=>T&&tick(),3000);setInterval(()=>T&&slow(),10000)
+show(false);if(T){tick();slow()}setInterval(()=>T&&tick(),3000);setInterval(()=>T&&slow(),10000)
 </script></body></html>

@@ -6,6 +6,7 @@ import { STYLES } from './media/studio.js'
 import { norm } from './text.js'
 import { addExtra } from './commands-extra.js'
 import { addExtra2 } from './commands-extra2.js'
+import { addExtra3 } from './commands-extra3.js'
 
 const PREFIX = /^[/!.#]\s*([a-z0-9çãâáàéêíóôõú]+)(?=\s|$)\s*([\s\S]*)$/i
 
@@ -246,6 +247,7 @@ export class Commands {
 
     addExtra(add, this)
     addExtra2(add, this)
+    addExtra3(add, this)
 
     // ---------------------------------------------------------------- administrador
     add(['status'], 'Administrador', 'Resumo do robô hoje.', '/status', async ctx => {

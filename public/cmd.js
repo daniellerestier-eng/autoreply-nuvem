@@ -84,7 +84,7 @@ const LAB = [
   ['/anime', '🌸 Anime', 'img'], ['/cartoon', '🖍️ Cartoon', 'img'], ['/3d', '🧸 3D', 'img'], ['/pixel', '👾 Pixel', 'img'], ['/aquarela', '🎨 Aquarela', 'img'], ['/hq', '💥 Quadrinhos', 'img'],
   ['/editar coloque óculos escuros', '✨ Editar', 'img'], ['/resumo', '📄 Ler documento', 'doc'],
   ['/criar um golden retriever astronauta na lua', '🖼️ Criar imagem'], ['/meme quando o cliente responde rápido', '😂 Meme'], ['/figia um pug de óculos fazendo joinha', '🤖 Figurinha por IA'],
-  ['/falar Olá! Seu horário está confirmado.', '🔊 Falar'], ['/clima São Paulo', '🌦️ Clima'], ['/cotacao', '💱 Cotação'], ['/cep 01310100', '📮 CEP'], ['/qr https://wa.me/5511999999999', '🔳 QR Code'], ['/wiki Santos Dumont', '📚 Wikipédia'], ['/noticias', '🗞️ Notícias'], ['/pokemon pikachu', '⚡ Pokémon'], ['/ia como fazer bolo de cenoura?', '🤖 Pergunte à IA'], ['/piada', '😂 Piada'], ['/feriados', '🎉 Feriados'], ['/print g1.globo.com', '🖥️ Print de site'], ['/ship Ana e Pedro', '💘 Ship'], ['/procurado', '🤠 Procurado', 'img'], ['/wasted', '💀 Wasted', 'img'], ['/hd', '✨ HD', 'img'], ['/fonte AutoReply', '✍️ Fontes'], ['/ver', '👁️ Ver foto (IA)', 'img'], ['/quiz', '🧠 Quiz'], ['/receita brigadeiro', '👩‍🍳 Receita'], ['/gato', '🐱 Gato'], ['/serie Breaking Bad', '📺 Série'], ['/cripto eth', '🪙 Cripto'], ['/menu', '📜 Menu']
+  ['/falar Olá! Seu horário está confirmado.', '🔊 Falar'], ['/clima São Paulo', '🌦️ Clima'], ['/cotacao', '💱 Cotação'], ['/cep 01310100', '📮 CEP'], ['/qr https://wa.me/5511999999999', '🔳 QR Code'], ['/wiki Santos Dumont', '📚 Wikipédia'], ['/noticias', '🗞️ Notícias'], ['/pokemon pikachu', '⚡ Pokémon'], ['/ia como fazer bolo de cenoura?', '🤖 Pergunte à IA'], ['/piada', '😂 Piada'], ['/feriados', '🎉 Feriados'], ['/print g1.globo.com', '🖥️ Print de site'], ['/ship Ana e Pedro', '💘 Ship'], ['/procurado', '🤠 Procurado', 'img'], ['/wasted', '💀 Wasted', 'img'], ['/hd', '✨ HD', 'img'], ['/fonte AutoReply', '✍️ Fontes'], ['/ver', '👁️ Ver foto (IA)', 'img'], ['/logo cafeteria Grão de Ouro', '🎨 Logo (SVG)'], ['/quiz', '🧠 Quiz'], ['/receita brigadeiro', '👩‍🍳 Receita'], ['/gato', '🐱 Gato'], ['/serie Breaking Bad', '📺 Série'], ['/cripto eth', '🪙 Cripto'], ['/menu', '📜 Menu']
 ]
 let labFile = null, catalog = null
 async function cmd() {
@@ -123,6 +123,12 @@ async function cmd() {
    <p class="mut">Nada aqui é obrigatório: as IAs grátis já funcionam. Uma chave entra como reserva quando a grátis estiver lotada (ou como principal, se você colocar uma chave só de imagem).</p>
    <label class="f">🐋 Chave DeepSeek (texto + ver fotos + melhora os pedidos de imagem)</label><input id="mds" type="password" placeholder="${m.deepseekKey ? '•••••• (salva — cole outra para trocar)' : 'platform.deepseek.com → API keys (sk-…)'}">
    <p class="mut" style="margin:4px 0 12px">Com ela: /ia, /resumo, /receita, /quiz… respondem pela DeepSeek; /ver e /ocr enxergam fotos; e /criar, /figia, /editar ficam mais caprichados (a DeepSeek escreve o pedido para a IA de imagem). A DeepSeek não desenha imagens: quem desenha continua sendo a IA grátis (FLUX).</p>
+   <label class="f">☁️ Cloudflare Workers AI — imagens FLUX.2 de alta qualidade, ~100 grátis por dia, sem marca d'água</label>
+   <input id="mcfa" value="${esc(m.cfAccount || '')}" placeholder="Account ID (dash.cloudflare.com → Workers AI → Use REST API)" style="margin-bottom:8px">
+   <input id="mcft" type="password" placeholder="${m.cfToken ? '•••••• (salvo)' : 'API token (botão Create a Workers AI API Token)'}">
+   <p class="mut" style="margin:4px 0 12px">Com ele: /criar, /figia, /meme, /editar, /anime e estilos usam o FLUX.2 da Cloudflare primeiro (bem melhor que o grátis antigo).</p>
+   <label class="f">🚀 Token da Vercel — para o comando /site publicar sites</label><input id="mvt" type="password" placeholder="${m.vercelToken ? '•••••• (salvo)' : 'vercel.com/account/tokens → Create'}">
+   ${sw('msfa', 'Clientes também podem usar <b>/site</b> (desligado = só você)', !!m.siteForAll)}
    <label class="f">Token grátis do Hugging Face (aumenta a cota diária grátis)</label><input id="mhf" type="password" placeholder="${m.hfToken ? '•••••• (salvo)' : 'huggingface.co → Settings → Access Tokens (hf_…)'}">
    <div class="chips">${[['gemini', 'Gemini (Nano Banana)'], ['openai', 'ChatGPT (GPT Image)']].map(([k, l]) => `<button class="chip ${(m.imageProvider || 'gemini') === k ? 'on' : ''}" data-ip="${k}">${l}</button>`).join('')}</div>
    <label class="f">Chave só para imagem/voz (opcional)</label><input id="mik" type="password" placeholder="${m.imageKey ? '•••••• (salva)' : 'vazio = usa a chave da aba IA'}">
@@ -142,7 +148,7 @@ async function cmd() {
   bind('mik', v => { if (v.trim()) { m.imageKey = v.trim(); sv() } }, 'input'); bind('mrb', v => { if (v.trim()) { m.removeBgKey = v.trim(); sv() } }, 'input')
   bind('mvo', v => { m.voice = v; sv() })
   bind('mown', v => { m.ownerCommands = v; sv() }); bind('mdel', v => { m.ownerDelete = v; sv() }); bind('mft', v => { m.freeTranscribe = v; sv() })
-  bind('mhf', v => { if (v.trim()) { m.hfToken = v.trim(); sv() } }, 'input'); bind('mds', v => { if (v.trim()) { m.deepseekKey = v.trim(); sv() } }, 'input')
+  bind('mhf', v => { if (v.trim()) { m.hfToken = v.trim(); sv() } }, 'input'); bind('mds', v => { if (v.trim()) { m.deepseekKey = v.trim(); sv() } }, 'input'); bind('mcfa', v => { m.cfAccount = v.trim(); sv() }, 'input'); bind('mcft', v => { if (v.trim()) { m.cfToken = v.trim(); sv() } }, 'input'); bind('mvt', v => { if (v.trim()) { m.vercelToken = v.trim(); sv() } }, 'input'); bind('msfa', v => { m.siteForAll = v; sv() })
 
   // laboratorio
   const prev = () => { $('#lprev').innerHTML = labFile ? (labFile.data.startsWith('data:image') ? `<img src="${labFile.data}" style="max-height:160px;border-radius:12px;margin-top:10px">` : `<div class="mut" style="margin-top:8px">📎 ${esc(labFile.name)}</div>`) : '' }

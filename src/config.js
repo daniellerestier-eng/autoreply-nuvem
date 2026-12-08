@@ -39,7 +39,7 @@ export const DEFAULTS = {
     enabled: true, who: 'all', allowList: '', admins: '', groups: true, autoSticker: false,
     pack: 'AutoReply', author: '', menuTitle: 'Menu de comandos', dailyLimit: 15,
     imageProvider: 'gemini', imageKey: '', imageModel: '', removeBgKey: '', voice: '', bgPng: false,
-    ownerCommands: true, ownerDelete: false, freeTranscribe: true, hfToken: '', deepseekKey: '', deepseekModel: ''
+    ownerCommands: true, ownerDelete: false, freeTranscribe: true, hfToken: '', deepseekKey: '', deepseekModel: '', cfAccount: '', cfToken: '', vercelToken: '', siteForAll: false
   },
   lines: []
 }
@@ -68,9 +68,9 @@ export class Config {
       if (!patch.ai.apiKey || patch.ai.apiKey === '•••') d.ai.apiKey = old
     }
     if (patch.media) {
-      const old = { imageKey: d.media.imageKey, removeBgKey: d.media.removeBgKey, hfToken: d.media.hfToken, deepseekKey: d.media.deepseekKey }
+      const old = { imageKey: d.media.imageKey, removeBgKey: d.media.removeBgKey, hfToken: d.media.hfToken, deepseekKey: d.media.deepseekKey, cfToken: d.media.cfToken, vercelToken: d.media.vercelToken }
       d.media = { ...d.media, ...patch.media }
-      for (const k of ['imageKey', 'removeBgKey', 'hfToken', 'deepseekKey']) {
+      for (const k of ['imageKey', 'removeBgKey', 'hfToken', 'deepseekKey', 'cfToken', 'vercelToken']) {
         if (!patch.media[k] || String(patch.media[k]).startsWith('•')) d.media[k] = old[k] || ''
         if (patch.media[k + 'Clear']) { d.media[k] = ''; delete d.media[k + 'Clear'] }
       }
@@ -82,7 +82,7 @@ export class Config {
   publicView() {
     const d = structuredClone(this.s.data)
     d.ai.apiKey = d.ai.apiKey ? '•••' : ''
-    for (const k of ['imageKey', 'removeBgKey', 'hfToken', 'deepseekKey']) d.media[k] = d.media[k] ? '•••' : ''
+    for (const k of ['imageKey', 'removeBgKey', 'hfToken', 'deepseekKey', 'cfToken', 'vercelToken']) d.media[k] = d.media[k] ? '•••' : ''
     return d
   }
 }

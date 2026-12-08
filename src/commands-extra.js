@@ -210,7 +210,7 @@ export function addExtra(add, c) {
     if (!/^https?:/.test(r)) throw E('Não consegui encurtar esse link.')
     await ctx.reply.text('🔗 ' + r.trim())
   })
-  add(['print', 'site', 'screenshot'], 'Utilidades', 'Tira um print de qualquer site.', '/print google.com', async (ctx, a) => {
+  add(['print', 'printsite', 'screenshot'], 'Utilidades', 'Tira um print de qualquer site.', '/print google.com', async (ctx, a) => {
     let u = (a.trim().split(/\s+/)[0] || ''); if (!u) throw E('Qual site? Ex: */print g1.globo.com*')
     if (!/^https?:\/\//.test(u)) u = 'https://' + u
     const r = await get(`https://image.thum.io/get/width/1280/crop/1600/noanimate/${u}`, 40000)

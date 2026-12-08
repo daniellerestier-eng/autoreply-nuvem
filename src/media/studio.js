@@ -1,6 +1,7 @@
 // "Estudio" de IA: editar/gerar imagem, tirar fundo, ler documentos, falar (voz).
 // Usa a chave propria de midia (Comandos) ou, se vazia, a mesma chave da IA da conversa.
 import sharp from 'sharp'
+import { cfImage } from './cf.js'
 import { chromaKey } from './sticker.js'
 import { ffmpeg } from './ffmpeg.js'
 import { Free, VOICES } from './free.js'
@@ -58,8 +59,8 @@ export class Studio {
   /** Chave DeepSeek: a do menu Comandos ou a da IA das conversas (se o provedor for DeepSeek). */
   dsKey() { return this.m.deepseekKey || (this.ai.provider === 'deepseek' && this.ai.apiKey) || '' }
   /** DeepSeek (texto e visao): modelo deepseek-flash, formato OpenAI. */
-  async ds(messages, ms = 60_000) {
-    const j = await json('https://api.deepseek.com/chat/completions', { model: this.m.deepseekModel || 'deepseek-flash', messages, stream: false }, { Authorization: `Bearer ${this.dsKey()}` }, ms)
+  async ds(messages, ms = 60_000, extra = {}) {
+    const j = await json('https://api.deepseek.com/chat/completions', { model: this.m.deepseekModel || 'deepseek-flash', messages, stream: false, ...extra }, { Authorization: `Bearer ${this.dsKey()}` }, ms)
     return j.choices?.[0]?.message?.content?.trim() || ''
   }
   /** Ve uma imagem e responde (DeepSeek visao > Gemini/ChatGPT). */
@@ -80,6 +81,13 @@ export class Studio {
       const r = await this.ds([{ role: 'system', content: kind === 'edit' ? 'Rewrite the user\'s photo-edit request as ONE clear English instruction for an image-editing model (max 40 words). Output only the instruction.' : 'Rewrite the user\'s idea as ONE vivid English prompt for a text-to-image model: subject, style, lighting, composition, quality (max 70 words). Keep any text to be written in the image in its original language, in quotes. Output only the prompt.' }, { role: 'user', content: p }], 20_000)
       return r && r.length < 900 ? r.replace(/^["']|["']$/g, '') : p
     } catch (e) { this.log?.warn('DeepSeek prompt: ' + e.message); return p }
+  }
+  /** Cloudflare Workers AI (FLUX.2, cota gratis diaria). */
+  cf() { const m = this.m; return m.cfAccount && m.cfToken ? { acct: m.cfAccount.trim(), token: m.cfToken.trim() } : null }
+  /** Tenta o Cloudflare primeiro (melhor qualidade gratis); se a cota do dia acabou, pula por 1 h. */
+  async viaCf(prompt, opts) {
+    const c = this.cf(); if (!c || this.cfDown > Date.now()) return null
+    try { return await cfImage(c, prompt, opts) } catch (e) { this.log?.warn(e.message); if (e.quota) this.cfDown = Date.now() + 3600_000; return null }
   }
   ready() { return true } // as gratis ja vem prontas
   hasKey() { return !!this.cred() }
@@ -108,8 +116,9 @@ export class Studio {
     return Buffer.from((await r.json()).data[0].b64_json, 'base64')
   }
   /** Gera imagem a partir de texto. */
-  async generate(prompt) {
+  async generate(prompt, size) {
     prompt = await this.betterPrompt(prompt)
+    const cf = await this.viaCf(prompt, { size }); if (cf) return cf
     return this.chain(() => this.free.generate(prompt), () => {
       const c = this.need()
       return c.p === 'openai' ? this.openaiImage(c.key, prompt) : this.geminiImage(c.key, [{ text: 'Generate an image: ' + prompt }])
@@ -119,6 +128,7 @@ export class Studio {
   async edit(buf, instruction) {
     const jpg = await sharp(buf).rotate().resize(1280, 1280, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 90 }).toBuffer()
     if (!/^Transform this photo/.test(instruction)) instruction = await this.betterPrompt(instruction, 'edit')
+    const cf = await this.viaCf(instruction, { image: jpg }); if (cf) return cf
     return this.chain(() => this.free.edit(jpg, instruction), () => {
       const c = this.need()
       return c.p === 'openai' ? this.openaiImage(c.key, instruction, jpg) : this.geminiImage(c.key, [{ text: instruction }, { inline_data: { mime_type: 'image/jpeg', data: b64(jpg) } }])

@@ -9,6 +9,8 @@ import { addExtra2 } from './commands-extra2.js'
 import { addExtra3 } from './commands-extra3.js'
 import { addPix } from './commands-pix.js'
 import { addExtra4 } from './commands-extra4.js'
+import { addMusic } from './commands-music.js'
+import { addExtra5 } from './commands-extra5.js'
 
 const PREFIX = /^[/!.#]\s*([a-z0-9çãâáàéêíóôõú]+)(?=\s|$)\s*([\s\S]*)$/i
 
@@ -272,6 +274,8 @@ export class Commands {
     addExtra2(add, this)
     addExtra3(add, this)
     addExtra4(add, this)
+    addMusic(add, this)
+    addExtra5(add, this)
     addPix(add, this)
 
     // ---------------------------------------------------------------- administrador
@@ -301,7 +305,7 @@ export class Commands {
   menu(ctx) {
     const cats = {}
     for (const c of this.list) { if (c.hidden || (c.admin && !ctx?.isAdmin)) continue; (cats[c.cat] ||= []).push(c) }
-    const icon = { Figurinhas: '🎨', 'IA de imagem': '🤖', 'Áudio e documentos': '🎙️', Utilidades: '🧰', 'Efeitos de áudio': '🎧', Pesquisa: '🔎', 'Diversão': '🎉', Grupos: '👥', 'Efeitos de foto': '🖼️', Texto: '✍️', Calculadoras: '🧮', IA: '🧠', WhatsApp: '💬', Pix: '💠', Administrador: '🔐' }
+    const icon = { Figurinhas: '🎨', 'IA de imagem': '🤖', 'Áudio e documentos': '🎙️', Utilidades: '🧰', 'Efeitos de áudio': '🎧', Pesquisa: '🔎', 'Diversão': '🎉', Grupos: '👥', 'Efeitos de foto': '🖼️', Texto: '✍️', Calculadoras: '🧮', IA: '🧠', WhatsApp: '💬', Pix: '💠', 'Música': '🎵', 'Estúdio de áudio': '🎚️', 'Teoria musical': '🎼', Administrador: '🔐' }
     let s = `✨ *${this.m.menuTitle || 'Menu de comandos'}* ✨\n`
     for (const [k, list] of Object.entries(cats)) s += `\n${icon[k] || '•'} *${k.toUpperCase()}*\n` + list.map(c => `▸ */${c.names[0]}* – ${c.desc.split('.')[0]}`).join('\n') + '\n'
     s += `\n🖌️ Estilos rápidos: ${['anime', 'cartoon', 'pintura', 'aquarela', '3d', 'pixel', 'hq', 'lapis', 'neon', 'lego'].map(x => '/' + x).join(' ')}`

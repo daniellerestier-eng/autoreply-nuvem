@@ -83,12 +83,12 @@ ${wa ? `<a class="wa" href="${waLink}" aria-label="WhatsApp"><svg width="32" hei
 </body></html>`
 }
 
-const slug = s => String(s || 'site').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'site'
+const slug = s => String(s || 'site').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40).replace(/^-+|-+$/g, '') || 'site'
 
 /** Publica na Vercel (API v13, arquivos inline) e espera ficar pronto. Devolve o link publico. */
 export async function deployVercel(token, name, files) {
   const H = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
-  const project = `${slug(name)}-${Math.random().toString(36).slice(2, 6)}`
+  const project = slug(name) // mesmo nome = atualiza o mesmo site quando pedir de novo
   token = String(token || '').trim().replace(/^Bearer\s+/i, ''); H.Authorization = 'Bearer ' + token
   const body = JSON.stringify({ name: project, target: 'production', projectSettings: { framework: null }, files: files.map(f => typeof f.data === 'string' ? { file: f.file, data: f.data } : { file: f.file, data: f.data.toString('base64'), encoding: 'base64' }) })
   const send = team => fetch('https://api.vercel.com/v13/deployments?skipAutoDetectionConfirmation=1' + (team ? '&teamId=' + team : ''), { method: 'POST', headers: H, signal: AbortSignal.timeout(60_000), body })
@@ -108,6 +108,14 @@ export async function deployVercel(token, name, files) {
     dep = await (await fetch(`https://api.vercel.com/v13/deployments/${d.id}${team ? '?teamId=' + team : ''}`, { headers: H, signal: AbortSignal.timeout(20_000) })).json().catch(() => dep)
   }
   if (dep.readyState === 'ERROR') throw Object.assign(new Error('Vercel: deploy com erro'), { userMsg: 'A Vercel deu erro ao publicar. Tente de novo.' })
-  const host = (dep.alias || []).find(a => a.endsWith('.vercel.app')) || (dep.alias || [])[0] || dep.url || d.url
+  // link limpo: nome-do-site.vercel.app (sem o nome da conta/time). Se ja existir no mundo, tenta variacoes.
+  const q = team ? '?teamId=' + team : ''
+  const clean = (dep.alias || []).find(a => a === project + '.vercel.app')
+  if (clean) return { url: 'https://' + clean, project }
+  for (const alias of [project, project + '-site', project + '-oficial', project + '-br', project + '-' + Math.floor(100 + Math.random() * 900)]) {
+    const r = await fetch(`https://api.vercel.com/v2/deployments/${d.id}/aliases${q}`, { method: 'POST', headers: H, signal: AbortSignal.timeout(20_000), body: JSON.stringify({ alias: alias + '.vercel.app' }) }).catch(() => null)
+    if (r?.ok) return { url: `https://${alias}.vercel.app`, project }
+  }
+  const host = (dep.alias || []).sort((a, b) => a.length - b.length).find(a => a.endsWith('.vercel.app')) || dep.url || d.url
   return { url: 'https://' + host, project }
 }

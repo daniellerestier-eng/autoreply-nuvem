@@ -163,8 +163,17 @@ export class Studio {
     try { return await this.free.transcribe(buf, mime) } catch (e) { this.log?.warn('Whisper grátis falhou: ' + e.message); return null }
   }
   /** Texto com a IA do dono ou a gratis. */
+  /** Texto: chave da IA (se tiver) -> chave Gemini das imagens (se tiver) -> IA gratis. */
   async text(ai, system, user) {
-    if (ai.isConfigured()) { const r = await ai.ask(system, user); if (r) return r }
+    if (ai.hasKey?.() || ai.isConfigured()) { try { const r = await ai.raw(system, user); if (r) return r.trim() } catch (e) { this.log?.warn('IA (chave) falhou: ' + e.message) } }
+    const gk = this.m.imageKey && (this.m.imageProvider || 'gemini') === 'gemini' ? this.m.imageKey : ''
+    if (gk) {
+      try {
+        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gk }, signal: AbortSignal.timeout(40_000),
+          body: JSON.stringify({ system_instruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: String(user).slice(0, 30_000) }] }] }) })
+        const t = (await r.json()).candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim(); if (t) return t
+      } catch (e) { this.log?.warn('Gemini (chave de imagem) falhou: ' + e.message) }
+    }
     return this.free.text(system, user)
   }
 

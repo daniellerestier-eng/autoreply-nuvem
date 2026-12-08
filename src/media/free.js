@@ -15,6 +15,7 @@ const SPACES = {
 }
 const UA = { 'User-Agent': 'AutoReply-Nuvem/2' }
 
+const QUOTA = 'A IA grátis de texto atingiu o limite deste servidor por agora 😅 Tente mais tarde. Para IA sem limite, coloque uma chave grátis do Gemini no painel (menu IA).'
 class FreeError extends Error { constructor(m) { super(m); this.userMsg = m } }
 
 export class Free {
@@ -119,6 +120,7 @@ export class Free {
     return p
   }
   async textNow(system, user) {
+    if (Free.textDown > Date.now()) throw new FreeError(QUOTA)
     const messages = [{ role: 'system', content: system }, { role: 'user', content: String(user).slice(0, 12_000) }]
     const t0 = Date.now()
     for (const model of ['openai-fast', 'openai-fast', 'openai', 'openai-fast']) {
@@ -127,9 +129,10 @@ export class Free {
       try {
         const r = await fetch('https://text.pollinations.ai/openai', { method: 'POST', headers: { ...UA, 'Content-Type': 'application/json' }, body: JSON.stringify({ model, messages }), signal: AbortSignal.timeout(model === 'openai' ? 50_000 : 25_000) })
         if (r.ok) { const j = await r.json(); const t = j.choices?.[0]?.message?.content?.trim(); if (t) return t }
+        if (r.status === 402) { Free.textDown = Date.now() + 15 * 60_000; throw new FreeError(QUOTA) }
         if (r.status === 429) wait = Math.min(15_000, (+r.headers.get('retry-after') || 6) * 1000)
         this.log?.warn?.(`IA de texto ${model}: HTTP ${r.status}`)
-      } catch (e) { this.log?.warn?.(`IA de texto ${model}: ${e.message}`) }
+      } catch (e) { if (e instanceof FreeError) throw e; this.log?.warn?.(`IA de texto ${model}: ${e.message}`) }
       await new Promise(ok => setTimeout(ok, wait))
     }
     throw new FreeError('A IA de texto grátis está lotada agora. Tente em 1 minuto.')

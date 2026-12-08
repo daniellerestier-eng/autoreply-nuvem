@@ -14,6 +14,8 @@ export class Ai {
   constructor(getCfg, db, log) { this.getCfg = getCfg; this.db = db; this.log = log }
   get c() { return this.getCfg() }
   isConfigured() { const a = this.c.ai; return !!(a.enabled && a.apiKey) }
+  /** Tem chave (mesmo com a IA das conversas desligada): os comandos usam. */
+  hasKey() { return !!this.c.ai?.apiKey }
 
   async raw(system, user) {
     const a = this.c.ai

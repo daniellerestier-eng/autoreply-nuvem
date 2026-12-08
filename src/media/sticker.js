@@ -81,12 +81,18 @@ export async function videoSticker(buf, ext = 'mp4', opts = {}) {
     return ffmpeg(inputs, ['-t', String(dur), '-i', '{in0}', ...(txt ? ['-i', '{in1}'] : []), ...(opts.round ? ['-i', txt ? '{in2}' : '{in1}'] : []),
       '-filter_complex', chain, '-map', `[${last}]`, '-an', '-loop', '0', '-c:v', 'libwebp_anim', '-lossless', '0', '-quality', String(q), '-compression_level', '2', '-vsync', '0', '{out}'], 'webp', 120_000)
   }
+  // amostra de 2 s para achar a qualidade certa antes da codificacao completa (evita refazer o video inteiro)
+  const fit2 = (q, size, k) => Math.max(8, Math.min(80, Math.round(q - 22 * Math.log2(size / (max * k)))))
   let q = max > 600_000 ? 72 : 62
+  if (secs > 3) {
+    const probe = await enc(q, fps, 2)
+    const est = probe.length * secs / 2
+    if (est > max * 0.92 || est < max * 0.45) q = fit2(q, est, 0.8)
+  }
   let out = await enc(q)
-  for (let i = 0; out.length > max && i < 3; i++) {
-    // tamanho cresce ~ exponencial com a qualidade: estima a que cabe (com folga), e no fim reduz fps/duracao
-    q = Math.max(8, Math.round(q - 22 * Math.log2(out.length / (max * 0.9)) - 4))
-    out = i < 2 ? await enc(q) : await enc(Math.max(8, q - 6), 10, Math.min(secs, 7))
+  for (let i = 0; out.length > max && i < 2; i++) {
+    q = Math.max(8, fit2(q, out.length, 0.85) - 3)
+    out = i === 0 ? await enc(q) : await enc(Math.max(8, q - 6), 10, Math.min(secs, 7))
   }
   return addExif(out, opts)
 }

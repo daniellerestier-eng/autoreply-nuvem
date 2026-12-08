@@ -1,44 +1,54 @@
-// Tirar fundo NO PROPRIO SERVIDOR (sem internet, sem cota, sem chave): modelo Silueta (U2-Net, Apache-2.0).
-// O modelo (~44 MB) e baixado uma vez do Hugging Face e fica em cache. Roda em ~1-3 s na CPU.
+// Tirar fundo NO PROPRIO SERVIDOR (sem internet, sem cota, sem chave): modelo U2-Net leve (u2netp, Apache-2.0, 4,7 MB).
+// Roda num PROCESSO SEPARADO que abre, recorta e fecha: a memoria volta toda para o sistema,
+// e se faltar memoria quem cai e esse processo, nunca o robo.
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import sharp from 'sharp'
+import { fork } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
-const MODEL_URL = 'https://huggingface.co/jellybox/silueta/resolve/main/silueta_320.onnx'
+const MODEL = { file: 'u2netp.onnx', min: 4_000_000, urls: ['https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx'] }
 const SIZE = 320
-let session = null, loading = null, idleTimer = null
+const SELF = fileURLToPath(import.meta.url)
 
 async function modelPath(dir) {
-  const f = path.join(dir || process.env.DATA_DIR || os.tmpdir(), 'silueta_320.onnx')
-  if (fs.existsSync(f) && fs.statSync(f).size > 40_000_000) return f
-  const r = await fetch(MODEL_URL, { signal: AbortSignal.timeout(180_000) })
-  if (!r.ok) throw new Error('não baixou o modelo de recorte (HTTP ' + r.status + ')')
-  fs.writeFileSync(f + '.part', Buffer.from(await r.arrayBuffer())); fs.renameSync(f + '.part', f)
-  return f
+  const f = path.join(dir || process.env.DATA_DIR || os.tmpdir(), MODEL.file)
+  if (fs.existsSync(f) && fs.statSync(f).size > MODEL.min) return f
+  let err
+  for (const u of MODEL.urls) {
+    try {
+      const r = await fetch(u, { signal: AbortSignal.timeout(120_000) })
+      if (!r.ok) throw new Error('HTTP ' + r.status)
+      fs.writeFileSync(f + '.part', Buffer.from(await r.arrayBuffer())); fs.renameSync(f + '.part', f)
+      return f
+    } catch (e) { err = e }
+  }
+  throw new Error('não baixou o modelo de recorte: ' + err?.message)
 }
 
-async function getSession(dir) {
-  if (session) return session
-  loading ||= (async () => {
-    const ort = await import('onnxruntime-node')
-    session = await ort.InferenceSession.create(await modelPath(dir), { intraOpNumThreads: 1, interOpNumThreads: 1, graphOptimizationLevel: 'all', enableCpuMemArena: false })
-    return session
-  })().finally(() => { loading = null })
-  return loading
-}
-/** Solta a memoria do modelo depois de 3 min sem uso (plano gratis tem pouca RAM). */
-function scheduleRelease() {
-  clearTimeout(idleTimer)
-  idleTimer = setTimeout(async () => { try { await session?.release?.() } catch {} session = null }, 900_000)
-  idleTimer.unref?.()
-}
-
+/** Foto -> PNG sem fundo (processo separado, ate 90 s). */
 export async function localRemoveBg(buf, dir) {
-  const ort = await import('onnxruntime-node')
-  const s = await getSession(dir)
-  const src = sharp(buf).rotate()
-  const { width: W, height: H } = await src.metadata().then(m => (m.orientation || 1) >= 5 ? { width: m.height, height: m.width } : m)
+  const model = await modelPath(dir)
+  return new Promise((ok, bad) => {
+    const p = fork(SELF, ['--bg-worker'], { serialization: 'advanced', execArgv: ['--max-old-space-size=160'], stdio: ['ignore', 'ignore', 'pipe', 'ipc'] })
+    let errTxt = '', done = false
+    const end = (f, v) => { if (done) return; done = true; clearTimeout(t); f(v) }
+    p.stderr.on('data', d => { errTxt = (errTxt + d).slice(-500) })
+    const t = setTimeout(() => { p.kill('SIGKILL'); end(bad, new Error('recorte local demorou demais')) }, 90_000)
+    p.on('message', m => m.ok ? end(ok, Buffer.from(m.png)) : end(bad, new Error(m.error)))
+    p.on('exit', code => end(bad, new Error(`recorte local parou (${code === null ? 'sem memória' : code}) ${errTxt.trim().split('\n').pop() || ''}`)))
+    p.send({ buf, model })
+  })
+}
+
+// ------------------------------------------------------------------ processo do recorte
+async function work(buf, model) {
+  const sharp = (await import('sharp')).default
+  const ortm = await import('onnxruntime-node'), ort = ortm.InferenceSession ? ortm : ortm.default
+  sharp.cache(false); sharp.concurrency(1)
+  const s = await ort.InferenceSession.create(model, { intraOpNumThreads: 1, interOpNumThreads: 1, graphOptimizationLevel: 'all', enableCpuMemArena: false, enableMemPattern: false })
+  const src = sharp(await sharp(buf).rotate().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).png().toBuffer())
+  const { width: W, height: H } = await src.metadata()
   const rgb = await src.clone().removeAlpha().resize(SIZE, SIZE, { fit: 'fill', kernel: 'lanczos3' }).raw().toBuffer()
   let max = 1; for (let i = 0; i < rgb.length; i++) if (rgb[i] > max) max = rgb[i]
   const mean = [0.485, 0.456, 0.406], std = [0.229, 0.224, 0.225], N = SIZE * SIZE
@@ -56,6 +66,12 @@ export async function localRemoveBg(buf, dir) {
     rgba[k] = rgbFull[j]; rgba[k + 1] = rgbFull[j + 1]; rgba[k + 2] = rgbFull[j + 2]
     const a = alpha[i]; rgba[k + 3] = a < 18 ? 0 : a > 235 ? 255 : a
   }
-  scheduleRelease()
   return sharp(rgba, { raw: { width: W, height: H, channels: 4 } }).png().toBuffer()
+}
+
+if (process.argv.includes('--bg-worker')) {
+  process.once('message', async ({ buf, model }) => {
+    try { process.send({ ok: true, png: await work(Buffer.from(buf), model) }, () => process.exit(0)) }
+    catch (e) { process.send({ ok: false, error: e.message }, () => process.exit(0)) }
+  })
 }

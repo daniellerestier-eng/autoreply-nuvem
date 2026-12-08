@@ -17,6 +17,7 @@ export function startHttp({ port, getToken, claim, wa, lines, cfg, db, engine, c
       chatKey: 'test:painel', phone: '', name: 'Teste', text, isAdmin: true, inFlow: false, media, quoted: null, react() {}, sendTo: async () => true,
       reply: {
         text: async t => out.push({ type: 'text', text: t }),
+        mention: async t => out.push({ type: 'text', text: t }),
         sticker: async b => out.push({ type: 'sticker', data: 'data:image/webp;base64,' + b.toString('base64') }),
         image: async (b, caption) => out.push({ type: 'image', caption, data: 'data:image/' + (b[0] === 0x89 ? 'png' : 'jpeg') + ';base64,' + b.toString('base64') }),
         video: async (b, caption) => out.push({ type: 'video', caption, data: 'data:video/mp4;base64,' + b.toString('base64') }),

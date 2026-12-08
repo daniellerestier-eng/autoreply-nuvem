@@ -258,8 +258,10 @@ export class WhatsApp {
       react: emoji => this.sock.sendMessage(jid, { react: { text: emoji, key: msg.key } }).catch(() => {}),
       deleteOriginal: () => this.sock.sendMessage(jid, { delete: msg.key }).catch(() => {}),
       sendTo: (to, t) => this.send(to, t),
+      members: group ? async () => (await this.sock.groupMetadata(jid)).participants.map(p => p.id) : null,
       reply: {
         text: t => out({ text: t }),
+        mention: (t, ids) => out({ text: t, mentions: ids }),
         sticker: buf => out({ sticker: buf }),
         image: (buf, caption = '') => out({ image: buf, caption }),
         video: (buf, caption = '', gif = false) => out({ video: buf, caption, gifPlayback: gif }),

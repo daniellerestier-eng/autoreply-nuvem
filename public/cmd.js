@@ -79,10 +79,11 @@ function wireLines(rerender) {
 // ------------------------------------------------------------------ COMANDOS
 const LAB = [
   ['/fig', '🎨 Figurinha', 'img'], ['/fig bom dia', '💬 Figurinha com texto', 'img'], ['/redonda', '⭕ Redonda', 'img'], ['/semfundo', '✂️ Sem fundo', 'img'],
+  ['/figsom', '🔊 Figurinha com som', 'vid'], ['/attp sextou', '🌈 Texto animado'], ['/ttp bom dia', '🔤 Texto'], ['/emoji 😂', '😂 Emoji gigante'], ['/grave', '🐻 Voz grossa', 'aud'], ['/fino', '🐿️ Esquilo', 'aud'],
   ['/anime', '🌸 Anime', 'img'], ['/cartoon', '🖍️ Cartoon', 'img'], ['/3d', '🧸 3D', 'img'], ['/pixel', '👾 Pixel', 'img'], ['/aquarela', '🎨 Aquarela', 'img'], ['/hq', '💥 Quadrinhos', 'img'],
   ['/editar coloque óculos escuros', '✨ Editar', 'img'], ['/resumo', '📄 Ler documento', 'doc'],
   ['/criar um golden retriever astronauta na lua', '🖼️ Criar imagem'], ['/meme quando o cliente responde rápido', '😂 Meme'], ['/figia um pug de óculos fazendo joinha', '🤖 Figurinha por IA'],
-  ['/falar Olá! Seu horário está confirmado.', '🔊 Falar'], ['/clima São Paulo', '🌦️ Clima'], ['/cotacao', '💱 Cotação'], ['/cep 01310100', '📮 CEP'], ['/qr https://wa.me/5511999999999', '🔳 QR Code'], ['/menu', '📜 Menu']
+  ['/falar Olá! Seu horário está confirmado.', '🔊 Falar'], ['/clima São Paulo', '🌦️ Clima'], ['/cotacao', '💱 Cotação'], ['/cep 01310100', '📮 CEP'], ['/qr https://wa.me/5511999999999', '🔳 QR Code'], ['/wiki Santos Dumont', '📚 Wikipédia'], ['/noticias', '🗞️ Notícias'], ['/pokemon pikachu', '⚡ Pokémon'], ['/ia como fazer bolo de cenoura?', '🤖 Pergunte à IA'], ['/piada', '😂 Piada'], ['/feriados', '🎉 Feriados'], ['/print g1.globo.com', '🖥️ Print de site'], ['/ship Ana e Pedro', '💘 Ship'], ['/menu', '📜 Menu']
 ]
 let labFile = null, catalog = null
 async function cmd() {
@@ -97,7 +98,7 @@ async function cmd() {
    <p class="mut" style="margin:6px 0 0">Ex.: no chat com seu amigo, responda a foto dele com <b>/semfundo</b> ou mande <b>/criar um gato DJ</b>. Funciona no número conectado ao servidor.</p></div>
 
   <h2>🧪 Laboratório: teste aqui</h2>
-  <div class="card"><div class="row"><label class="btn sec" style="flex:1"><input type="file" id="lf" accept="image/*,video/*,application/pdf,text/plain" hidden>📎 <span id="lfn">Escolher foto, vídeo ou PDF</span></label></div>
+  <div class="card"><div class="row"><label class="btn sec" style="flex:1"><input type="file" id="lf" accept="image/*,video/*,audio/*,application/pdf,text/plain" hidden>📎 <span id="lfn">Escolher foto, vídeo, áudio ou PDF</span></label></div>
    <div id="lprev" class="center"></div>
    <div class="chips" style="margin-top:10px">${LAB.map(([c, l, need]) => `<button class="chip" data-lab="${esc(c)}" data-need="${need || ''}">${l}</button>`).join('')}</div>
    <div class="row"><input id="lc" placeholder="/fig texto em cima | texto embaixo" style="flex:1"><button class="btn" id="lrun">▶ Rodar</button></div>
@@ -144,7 +145,7 @@ async function cmd() {
   const prev = () => { $('#lprev').innerHTML = labFile ? (labFile.data.startsWith('data:image') ? `<img src="${labFile.data}" style="max-height:160px;border-radius:12px;margin-top:10px">` : `<div class="mut" style="margin-top:8px">📎 ${esc(labFile.name)}</div>`) : '' }
   prev(); if (labFile) $('#lfn').textContent = labFile.name
   $('#lf').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { labFile = { name: f.name, data: await fileData(f) }; $('#lfn').textContent = f.name; prev() } catch (x) { toast(x.message) } }
-  document.querySelectorAll('[data-lab]').forEach(b => b.onclick = () => { $('#lc').value = b.dataset.lab; if (b.dataset.need && !labFile) { toast('Escolha uma foto primeiro 📎'); $('#lf').click() } else $('#lrun').click() })
+  document.querySelectorAll('[data-lab]').forEach(b => b.onclick = () => { $('#lc').value = b.dataset.lab; if (b.dataset.need && !labFile) { toast(b.dataset.need === 'vid' ? 'Escolha um vídeo primeiro 📎' : b.dataset.need === 'aud' ? 'Escolha um áudio ou vídeo primeiro 📎' : 'Escolha uma foto primeiro 📎'); $('#lf').click() } else $('#lrun').click() })
   const out = $('#lout')
   $('#lrun').onclick = async () => {
     const t = $('#lc').value.trim(); if (!t) return

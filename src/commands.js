@@ -4,6 +4,7 @@ import QRCode from 'qrcode'
 import { imageSticker, videoSticker, stickerToMedia } from './media/sticker.js'
 import { STYLES } from './media/studio.js'
 import { norm } from './text.js'
+import { addExtra } from './commands-extra.js'
 
 const PREFIX = /^[/!.#]\s*([a-z0-9çãâáàéêíóôõú]+)(?=\s|$)\s*([\s\S]*)$/i
 
@@ -238,6 +239,8 @@ export class Commands {
     add(['ping'], 'Utilidades', 'Testa se o robô está vivo.', '/ping', async ctx => ctx.reply.text(`🏓 Pong! Robô online há ${Math.round(process.uptime() / 3600)}h.`))
     add(['menu', 'ajuda', 'comandos', 'help', 'start', 'inicio'], 'Utilidades', 'Mostra todos os comandos.', '/menu', async ctx => ctx.reply.text(this.menu(ctx)))
 
+    addExtra(add, this)
+
     // ---------------------------------------------------------------- administrador
     add(['status'], 'Administrador', 'Resumo do robô hoje.', '/status', async ctx => {
       const day = new Date().toISOString().slice(0, 10), t = this.db.d.daily[day] || {}
@@ -265,11 +268,11 @@ export class Commands {
   menu(ctx) {
     const cats = {}
     for (const c of this.list) { if (c.hidden || (c.admin && !ctx?.isAdmin)) continue; (cats[c.cat] ||= []).push(c) }
-    const icon = { Figurinhas: '🎨', 'IA de imagem': '🤖', 'Áudio e documentos': '🎙️', Utilidades: '🧰', Administrador: '🔐' }
+    const icon = { Figurinhas: '🎨', 'IA de imagem': '🤖', 'Áudio e documentos': '🎙️', Utilidades: '🧰', 'Efeitos de áudio': '🎧', Pesquisa: '🔎', 'Diversão': '🎉', Grupos: '👥', Administrador: '🔐' }
     let s = `✨ *${this.m.menuTitle || 'Menu de comandos'}* ✨\n`
     for (const [k, list] of Object.entries(cats)) s += `\n${icon[k] || '•'} *${k.toUpperCase()}*\n` + list.map(c => `▸ */${c.names[0]}* – ${c.desc.split('.')[0]}`).join('\n') + '\n'
     s += `\n🖌️ Estilos rápidos: ${['anime', 'cartoon', 'pintura', 'aquarela', '3d', 'pixel', 'hq', 'lapis', 'neon', 'lego'].map(x => '/' + x).join(' ')}`
-    s += '\n\n💡 Mande uma foto com a legenda */fig* para ver a mágica!'
+    s += '\n\n💡 Mande uma foto com a legenda */fig* para ver a mágica!\n🔊 Vídeo com */figsom* = figurinha + som!'
     return s
   }
   /** Lista para o painel. */

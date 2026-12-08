@@ -14,7 +14,7 @@ export function startHttp({ port, getToken, claim, wa, lines, cfg, db, engine, c
     const out = []
     const media = file ? { kind: file.kind || 'image', mime: file.mime, fileName: file.name, animated: false, download: async () => file.buf } : null
     const ctx = {
-      chatKey: 'test:painel', phone: '', name: 'Teste', text, isAdmin: true, inFlow: false, media, quoted: null, react() {}, sendTo: async () => true,
+      chatKey: 'test:painel', phone: '', name: 'Teste', text, owner: true, isAdmin: true, inFlow: false, media, quoted: null, react() {}, sendTo: async () => true,
       reply: {
         text: async t => out.push({ type: 'text', text: t }),
         mention: async t => out.push({ type: 'text', text: t }),

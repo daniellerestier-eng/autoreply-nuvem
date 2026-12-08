@@ -44,7 +44,7 @@ export class Free {
     if (!ev || ev[1] !== 'complete') {
       const msg = ev?.[2] && ev[2] !== 'null' ? ev[2] : ''
       if (/quota|exceeded|GPU/i.test(msg)) throw new FreeError('A cota grátis de IA de hoje acabou. Tente mais tarde, ou coloque um token grátis do Hugging Face em Comandos.')
-      throw new Error('servidor grátis ocupado ' + msg.slice(0, 120))
+      throw new Error('IA grátis ocupada/limite ' + msg.slice(0, 120))
     }
     return JSON.parse(ev[2])
   }

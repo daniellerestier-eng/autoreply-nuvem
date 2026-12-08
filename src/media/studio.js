@@ -4,6 +4,7 @@ import sharp from 'sharp'
 import { chromaKey } from './sticker.js'
 import { ffmpeg } from './ffmpeg.js'
 import { Free, VOICES } from './free.js'
+import { localRemoveBg } from './localbg.js'
 
 const G = 'https://generativelanguage.googleapis.com/v1beta/models/'
 const b64 = buf => Buffer.from(buf).toString('base64')
@@ -42,6 +43,7 @@ export class Studio {
     const order = keyFirst ? [keyFn, freeFn] : [freeFn, c ? keyFn : null]
     let err
     for (const fn of order.filter(Boolean)) { try { return await fn() } catch (e) { err = e; this.log?.warn('IA: ' + e.message) } }
+    if (!err.userMsg) err.userMsg = 'As IAs grátis de imagem estão no limite agora (cota por hora). Tente em alguns minutos. Para usar muito mais: coloque um token grátis do Hugging Face em Comandos.'
     throw err
   }
   get m() { return this.getCfg().media || {} }
@@ -107,7 +109,8 @@ export class Studio {
   async removeBg(buf) {
     const m = this.m
     const jpg = await sharp(buf).rotate().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 92 }).toBuffer()
-    try { return await this.free.removeBg(jpg) } catch (e) { this.log?.warn('BiRefNet grátis falhou: ' + e.message); if (!m.removeBgKey && !this.cred()) throw e }
+    try { return await this.free.removeBg(jpg) } catch (e) { this.log?.warn('BiRefNet grátis falhou: ' + e.message) }
+    try { return await localRemoveBg(jpg) } catch (e) { this.log?.warn('recorte local falhou: ' + e.message); if (!m.removeBgKey && !this.cred()) throw e }
     if (m.removeBgKey) {
       const fd = new FormData()
       fd.append('image_file', new Blob([await sharp(buf).rotate().jpeg({ quality: 92 }).toBuffer()], { type: 'image/jpeg' }), 'foto.jpg'); fd.append('size', 'auto')

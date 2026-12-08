@@ -122,3 +122,15 @@ test('áudio transcrito responde a enquete ("quero comprar")', async () => {
   assert.equal(out.at(-1).t, 'Qual seu e-mail?\n_(ex: nome@email.com)_')
   engine.stop()
 })
+
+test('reiniciar para todos: quem estava no meio volta para as boas-vindas', async () => {
+  const { out, msg, db } = setup()
+  await msg('oi')
+  await msg('2') // respondeu a enquete, esta na pergunta do e-mail
+  db.setPaused('5511999@s.whatsapp.net', Date.now() + 3600_000)
+  db.restartAll('f1')
+  out.length = 0
+  await msg('oi de novo')
+  assert.equal(out[0].t, 'Olá, Maria! 👋')
+  assert.equal(out[1].type, 'poll')
+})

@@ -44,7 +44,7 @@ export function startHttp({ port, getToken, claim, wa, cfg, db, engine, log, ver
     'GET /api/leads': (_, q) => { const since = +(q.get('since') || 0); return { leads: db.d.leads.filter(l => l.at > since).slice(0, +(q.get('limit') || 200)) } },
     'GET /api/contacts': () => ({ contacts: Object.values(db.d.contacts).sort((a, b) => b.lastSeen - a.lastSeen).slice(0, 500) }),
     'POST /api/contact/pause': async b => { db.touchContact(b.chatKey, '', ''); db.setPaused(b.chatKey, b.minutes > 0 ? Date.now() + b.minutes * 60_000 : 0); return { ok: true } },
-    'POST /api/reset-runs': async b => { db.clearRuns(b.flowId || null); log.info('Conversa liberada para todos de novo'); return { ok: true } },
+    'POST /api/reset-runs': async b => { db.restartAll(b.flowId || null); log.info('Reiniciado para todos: próxima mensagem começa do início'); return { ok: true } },
     'GET /api/stats': () => ({ stats: db.d.stats, votes: db.d.votes, daily: db.d.daily }),
     'GET /api/logs': () => ({ lines: log.lines.slice(-200) }),
     'POST /api/ai-test': async b => {

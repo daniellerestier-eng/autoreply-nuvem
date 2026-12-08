@@ -158,7 +158,7 @@ function flow(){const f=mainFlow();const on=C.flowsEnabled!==false&&f.enabled!==
  <div class="card">${sw('fon','<b>'+(on?'Ligada':'Desligada')+'</b>',on)}
   <label class="f">Começa com</label><div class="chips">${[['first','1ª mensagem do cliente'],['keyword','Quando escrever uma palavra']].map(([k,l])=>`<button class="chip ${f.trigger===k||(k==='first'&&f.trigger==='any')?'on':''}" data-trig="${k}">${l}</button>`).join('')}</div>
   ${f.trigger==='keyword'?`<input id="kw" value="${esc(f.keywords)}" placeholder="Ex: oi, menu, orçamento">`:`<label class="f">Mandar de novo para o mesmo cliente</label><div class="chips">${[[0,'Sempre (ao terminar)'],[1,'Depois de 1 hora'],[24,'Depois de 1 dia'],[-1,'Só 1 vez']].map(([k,l])=>`<button class="chip ${(f.repeatHours??24)===k||(k===24&&![0,1,-1].includes(f.repeatHours??24))?'on':''}" data-rep="${k}">${l}</button>`).join('')}</div>
-  <button class="btn ghost" id="reset">↺ Mandar de novo para todos (recomeçar)</button>`}</div>
+  <button class="btn ghost" id="reset">↺ Reiniciar para todos (volta da 1ª mensagem)</button>`}</div>
  <h2>O cliente recebe</h2>
  <div class="bubble"><div class="tag">👋 BOAS-VINDAS</div><textarea id="wel" placeholder="Mensagem curta de boas-vindas">${esc(f.welcome)}</textarea></div>`
  f.steps.forEach((s,i)=>{h+=stepHtml(s,i,f)})
@@ -173,7 +173,7 @@ function flow(){const f=mainFlow();const on=C.flowsEnabled!==false&&f.enabled!==
  document.querySelectorAll('[data-rep]').forEach(b=>b.onclick=()=>{f.repeatHours=+b.dataset.rep;save();flow()})
  bind('kw',v=>{f.keywords=v;save()},'input');bind('wel',v=>{f.welcome=v;save()},'input');bind('fin',v=>{f.final=v;save()},'input');bind('aip',v=>{f.aiFinalPrompt=v;save()},'input')
  bind('aif',v=>{f.aiFinal=v;save();flow()})
- bind('reset',async()=>{await api('/api/reset-runs',{flowId:f.id});toast('Pronto: a próxima mensagem de cada cliente inicia a conversa')},'click')
+ bind('reset',async()=>{await api('/api/reset-runs',{flowId:f.id});toast('Reiniciado ✅ A próxima mensagem de cada cliente começa das boas-vindas')},'click')
  document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const t=b.dataset.add,n=f.steps.length+1
   f.steps.push(t==='poll'?{id:uid(),type:'poll',text:'',key:'enquete'+n,multi:false,validation:'any',delay:0,next:'',options:[{text:''},{text:''}]}:{id:uid(),type:t,text:'',key:t==='question'?'pergunta'+n:'',validation:'any',options:[],delay:0,next:''})
   save();flow();setTimeout(()=>document.querySelector(`[data-i="${f.steps.length-1}"] textarea`)?.focus(),50)})

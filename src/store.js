@@ -67,6 +67,14 @@ export class BotDb {
   lastRun(chatKey, flowId) { return this.d.runs[chatKey + '|' + flowId] || 0 }
   markRun(chatKey, flowId) { this.d.runs[chatKey + '|' + flowId] = Date.now(); this.save() }
   clearRuns(flowId) { for (const k of Object.keys(this.d.runs)) if (!flowId || k.endsWith('|' + flowId)) delete this.d.runs[k]; this.save() }
+  /** Reiniciar para todos: a proxima mensagem de cada cliente comeca da 1a mensagem (boas-vindas). */
+  restartAll(flowId) {
+    for (const k of Object.keys(this.d.runs)) if (!flowId || k.endsWith('|' + flowId)) delete this.d.runs[k]
+    for (const [k, s] of Object.entries(this.d.sessions)) if (!flowId || s.flowId === flowId) delete this.d.sessions[k]
+    for (const c of Object.values(this.d.contacts)) c.pausedUntil = 0
+    this.d.memory = {}
+    this.save()
+  }
 
   bumpStat(flowId, field) {
     const st = this.d.stats[flowId] ||= { started: 0, completed: 0, cancelled: 0, human: 0 }

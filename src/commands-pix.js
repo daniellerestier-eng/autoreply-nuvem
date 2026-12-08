@@ -138,7 +138,7 @@ export function addPix(add, c) {
   })
 
   add(['pixcopia', 'qrpix', 'lerpix'], 'Pix', 'Lê um código Pix Copia e Cola e mostra para quem vai e o valor.', '/lerpix 00020126...', async (ctx, a) => {
-    const t = (a || (ctx.quoted?.kind === 'text' ? ctx.quoted.text : '')).replace(/\s/g, '')
+    const t = (a || (ctx.quoted?.kind === 'text' ? ctx.quoted.text : '')).replace(/[\r\n]/g, '').trim()
     if (!/^000201/.test(t)) throw E('Cole o código Pix (começa com 000201…) ou responda a mensagem com ele.')
     const tags = {}; const walk = (s, pre = '') => { for (let i = 0; i + 4 <= s.length;) { const id = s.slice(i, i + 2), n = +s.slice(i + 2, i + 4), v = s.slice(i + 4, i + 4 + n); tags[pre + id] = v; if (['26', '62'].includes(id) && !pre) walk(v, id + '.'); i += 4 + n } }
     walk(t)

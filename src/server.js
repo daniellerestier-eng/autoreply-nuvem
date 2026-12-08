@@ -7,7 +7,32 @@ import { fileURLToPath } from 'node:url'
 
 const PANEL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'index.html')
 
-export function startHttp({ port, getToken, claim, wa, cfg, db, engine, log, version }) {
+export function startHttp({ port, getToken, claim, wa, lines, cfg, db, engine, commands, studio, log, version }) {
+  const line = id => { const w = lines.get(id || 'main'); if (!w) throw new Error('Número não existe'); return w }
+  /** Roda um comando sem WhatsApp (painel: testar figurinha, IA...). Devolve o que seria enviado. */
+  const fakeRun = async (text, file) => {
+    const out = []
+    const media = file ? { kind: file.kind || 'image', mime: file.mime, fileName: file.name, animated: false, download: async () => file.buf } : null
+    const ctx = {
+      chatKey: 'test:painel', phone: '', name: 'Teste', text, isAdmin: true, inFlow: false, media, quoted: null, react() {}, sendTo: async () => true,
+      reply: {
+        text: async t => out.push({ type: 'text', text: t }),
+        sticker: async b => out.push({ type: 'sticker', data: 'data:image/webp;base64,' + b.toString('base64') }),
+        image: async (b, caption) => out.push({ type: 'image', caption, data: 'data:image/' + (b[0] === 0x89 ? 'png' : 'jpeg') + ';base64,' + b.toString('base64') }),
+        video: async (b, caption) => out.push({ type: 'video', caption, data: 'data:video/mp4;base64,' + b.toString('base64') }),
+        audio: async b => out.push({ type: 'audio', data: 'data:audio/ogg;base64,' + b.toString('base64') }),
+        document: async (b, name, mime) => out.push({ type: 'document', name, data: `data:${mime};base64,` + b.toString('base64') })
+      }
+    }
+    const handled = await commands.handle(ctx, true)
+    return handled ? out : null
+  }
+  const fileOf = b => {
+    if (!b.file) return null
+    const m = String(b.file).match(/^data:([^;]+);base64,(.*)$/s); if (!m) throw new Error('arquivo inválido')
+    const mime = m[1], kind = mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? (mime.includes('gif') ? 'gif' : 'video') : mime.startsWith('audio/') ? 'audio' : 'document'
+    return { buf: Buffer.from(m[2], 'base64'), mime, kind, name: b.fileName || '' }
+  }
   const safeEq = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y) }
   const fails = new Map() // ip -> [count, until]
 
@@ -17,7 +42,7 @@ export function startHttp({ port, getToken, claim, wa, cfg, db, engine, log, ver
   }
   const readBody = req => new Promise((ok, bad) => {
     let size = 0; const chunks = []
-    req.on('data', c => { size += c.length; if (size > 5_000_000) { bad(new Error('corpo grande demais')); req.destroy() } else chunks.push(c) })
+    req.on('data', c => { size += c.length; if (size > 25_000_000) { bad(new Error('corpo grande demais')); req.destroy() } else chunks.push(c) })
     req.on('end', () => { try { ok(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}) } catch { bad(new Error('JSON inválido')) } })
   })
 
@@ -25,6 +50,7 @@ export function startHttp({ port, getToken, claim, wa, cfg, db, engine, log, ver
     const day = new Date().toISOString().slice(0, 10)
     return {
       ok: true, version, state: wa.state, connected: wa.state === 'open', me: wa.me, qr: wa.qr,
+      lines: lines.status(), mediaReady: studio.ready(), commands: commands.list.filter(c => !c.hidden).length,
       uptimeSec: Math.round(process.uptime()), connectedSinceSec: wa.connectedAt ? Math.round((Date.now() - wa.connectedAt) / 1000) : 0,
       botEnabled: cfg.data.botEnabled, flowsEnabled: cfg.data.flowsEnabled, flows: (cfg.data.flows || []).length,
       aiReady: engine.ai.isConfigured(), configUpdatedAt: cfg.data.updatedAt || 0, configSource: cfg.data.configSource || 'app',
@@ -39,8 +65,17 @@ export function startHttp({ port, getToken, claim, wa, cfg, db, engine, log, ver
     'GET /api/config': () => cfg.publicView(),
     'POST /api/config': async b => { cfg.update(b); log.info(`Configuração recebida do app (${(cfg.data.flows || []).length} conversas)`); return { ok: true, updatedAt: cfg.data.updatedAt } },
     'POST /api/bot': async b => { cfg.update({ botEnabled: !!b.enabled }); log.info(`Robô ${b.enabled ? 'LIGADO' : 'DESLIGADO'} pelo app`); return { ok: true } },
-    'POST /api/pair': async b => ({ ok: true, code: await wa.pairingCode(b.phone) }),
-    'POST /api/logout': async () => { await wa.logout(); return { ok: true } },
+    'POST /api/pair': async b => ({ ok: true, code: await line(b.line).pairingCode(b.phone) }),
+    'POST /api/logout': async b => { await line(b.line).logout(); return { ok: true } },
+    'POST /api/lines/add': async b => ({ ok: true, line: await lines.add(b.name) }),
+    'POST /api/lines/remove': async b => { await lines.remove(b.id); return { ok: true } },
+    'POST /api/lines/update': async b => { lines.rename(b.id, b.name, b.enabled); return { ok: true } },
+    'GET /api/commands': () => ({ ok: true, commands: commands.catalog(), menu: commands.menu({ isAdmin: true }) }),
+    'POST /api/media-test': async b => {
+      const r = await fakeRun(String(b.text || ''), fileOf(b))
+      if (!r) return { ok: false, error: 'Isso não é um comando. Comece com / (ex: /fig)' }
+      return { ok: true, replies: r }
+    },
     'GET /api/leads': (_, q) => { const since = +(q.get('since') || 0); return { leads: db.d.leads.filter(l => l.at > since).slice(0, +(q.get('limit') || 200)) } },
     'GET /api/contacts': () => ({ contacts: Object.values(db.d.contacts).sort((a, b) => b.lastSeen - a.lastSeen).slice(0, 500) }),
     'POST /api/contact/pause': async b => { db.touchContact(b.chatKey, '', ''); db.setPaused(b.chatKey, b.minutes > 0 ? Date.now() + b.minutes * 60_000 : 0); return { ok: true } },
@@ -57,6 +92,7 @@ export function startHttp({ port, getToken, claim, wa, cfg, db, engine, log, ver
     'POST /api/test': async b => {
       const chatKey = 'test:' + (b.session || 'app')
       if (b.reset) { db.resetContact(chatKey); return { ok: true, replies: [] } }
+      if (/^[/!.#]\s*[a-z]/i.test(String(b.text || '').trim()) || b.file) { const r = await fakeRun(String(b.text || ''), fileOf(b)); if (r) return { ok: true, replies: r } }
       const out = []
       engine.testOut.set(chatKey, out)
       await engine.handle({ chatKey, name: 'Cliente Teste', phone: '', text: String(b.text || '') })
@@ -70,6 +106,7 @@ export function startHttp({ port, getToken, claim, wa, cfg, db, engine, log, ver
     const url = new URL(req.url, 'http://x')
     if (req.method === 'OPTIONS') return send(res, 204, '')
     if (req.method === 'GET' && ['/site', '/site/', '/criar'].includes(url.pathname)) return send(res, 200, fs.readFileSync(path.join(path.dirname(PANEL), 'site.html'), 'utf8'), 'text/html; charset=utf-8')
+    if (req.method === 'GET' && url.pathname === '/cmd.js') return send(res, 200, fs.readFileSync(path.join(path.dirname(PANEL), 'cmd.js'), 'utf8'), 'text/javascript; charset=utf-8')
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) return send(res, 200, fs.readFileSync(PANEL, 'utf8'), 'text/html; charset=utf-8')
     if (url.pathname === '/health') return send(res, 200, { ok: true, claimable: !getToken() })
     // Primeira conexao (Render): o app cria a senha. Depois disso fica bloqueado.

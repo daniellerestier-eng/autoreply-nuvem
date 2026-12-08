@@ -33,7 +33,14 @@ export const DEFAULTS = {
     answerMode: 'all', commands: '/ia, !ia, bot', personaName: '', tone: 'simpático e direto',
     rules: '', knowledge: '', examples: [], memoryTurns: 6, maxChars: 700, useEmojis: true,
     useLeadContext: true, fallbackText: ''
-  }
+  },
+  // Comandos / figurinhas / IA de imagem e voz
+  media: {
+    enabled: true, who: 'all', allowList: '', admins: '', groups: true, autoSticker: false,
+    pack: 'AutoReply', author: '', menuTitle: 'Menu de comandos', dailyLimit: 15,
+    imageProvider: 'gemini', imageKey: '', imageModel: '', removeBgKey: '', voice: '', bgPng: false
+  },
+  lines: []
 }
 
 export class Config {
@@ -42,6 +49,8 @@ export class Config {
     const d = this.s.data
     d.settings = { ...DEFAULTS.settings, ...(d.settings || {}) }
     d.ai = { ...DEFAULTS.ai, ...(d.ai || {}) }
+    d.media = { ...DEFAULTS.media, ...(d.media || {}) }
+    d.lines ||= []
   }
   get data() { return this.s.data }
   /** Mescla o que veio do app. Chave da IA vazia = mantem a atual (o app pode nao reenviar). */
@@ -57,6 +66,14 @@ export class Config {
       d.ai = { ...d.ai, ...patch.ai }
       if (!patch.ai.apiKey || patch.ai.apiKey === '•••') d.ai.apiKey = old
     }
+    if (patch.media) {
+      const old = { imageKey: d.media.imageKey, removeBgKey: d.media.removeBgKey }
+      d.media = { ...d.media, ...patch.media }
+      for (const k of ['imageKey', 'removeBgKey']) {
+        if (!patch.media[k] || String(patch.media[k]).startsWith('•')) d.media[k] = old[k] || ''
+        if (patch.media[k + 'Clear']) { d.media[k] = ''; delete d.media[k + 'Clear'] }
+      }
+    }
     d.updatedAt = Date.now()
     this.s.flush()
   }
@@ -64,6 +81,7 @@ export class Config {
   publicView() {
     const d = structuredClone(this.s.data)
     d.ai.apiKey = d.ai.apiKey ? '•••' : ''
+    for (const k of ['imageKey', 'removeBgKey']) d.media[k] = d.media[k] ? '•••' : ''
     return d
   }
 }

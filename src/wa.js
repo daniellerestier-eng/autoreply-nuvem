@@ -12,14 +12,15 @@ import makeWASocket, {
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 export class WhatsApp {
-  constructor({ dir, db, log, getSettings, auth }) {
-    Object.assign(this, { dir, db, log, getSettings, auth })
+  constructor({ dir, db, log, getSettings, getMedia, auth, lineId = 'main', prefix = '' }) {
+    Object.assign(this, { dir, db, log, getSettings, getMedia: getMedia || (() => ({})), auth, lineId, prefix })
     this.authDir = path.join(dir, 'auth')
     this.state = 'starting' // starting | qr | connecting | open | logged_out
     this.qr = null; this.qrRaw = null; this.me = null; this.lastError = ''
     this.botSent = new Map() // ids enviados pelo robo (para diferenciar do dono digitando)
     this.onMessage = async () => {}
     this.onVote = async () => {}
+    this.onCommand = async () => false
     this.retries = 0
     this.connectedAt = 0
   }
@@ -45,7 +46,11 @@ export class WhatsApp {
     sock.ev.on('messages.update', ups => { for (const u of ups) if (u.update?.pollUpdates) this.onPollUpdate(u).catch(e => this.log.error('voto: ' + e.message)) })
   }
 
+  /** Desliga este numero de vez (removido do painel). */
+  async stop() { this.stopped = true; try { this.sock?.end(undefined) } catch {} this.state = 'logged_out' }
+
   async onConnection({ connection, lastDisconnect, qr }) {
+    if (this.stopped) return
     if (qr) {
       this.state = 'qr'; this.qrRaw = qr
       this.qr = await QRCode.toDataURL(qr, { margin: 1, width: 360 })
@@ -101,10 +106,10 @@ export class WhatsApp {
     const m = msg.message || {}
     const inner = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m
     if (inner.audioMessage) return { kind: 'audio', label: '🎤 [áudio]', mime: inner.audioMessage.mimetype || 'audio/ogg' }
-    if (inner.imageMessage) return { kind: 'image', label: '📷 [foto]' }
-    if (inner.videoMessage) return { kind: 'video', label: '🎥 [vídeo]' }
-    if (inner.stickerMessage) return { kind: 'sticker', label: '😀 [figurinha]' }
-    if (inner.documentMessage) return { kind: 'document', label: '📄 [documento]' }
+    if (inner.imageMessage) return { kind: 'image', label: '📷 [foto]', mime: inner.imageMessage.mimetype }
+    if (inner.videoMessage) return { kind: inner.videoMessage.gifPlayback ? 'gif' : 'video', label: '🎥 [vídeo]', mime: inner.videoMessage.mimetype, seconds: inner.videoMessage.seconds }
+    if (inner.stickerMessage) return { kind: 'sticker', label: '😀 [figurinha]', animated: !!inner.stickerMessage.isAnimated }
+    if (inner.documentMessage) return { kind: 'document', label: '📄 [documento]', mime: inner.documentMessage.mimetype, fileName: inner.documentMessage.fileName }
     if (inner.locationMessage || inner.liveLocationMessage) return { kind: 'location', label: '📍 [localização]' }
     if (inner.contactMessage || inner.contactsArrayMessage) return { kind: 'contact', label: '👤 [contato]' }
     return null
@@ -112,7 +117,28 @@ export class WhatsApp {
 
   chatKeyOf(key) {
     const alt = key.remoteJidAlt && key.remoteJidAlt.endsWith('@s.whatsapp.net') ? key.remoteJidAlt : null
-    return jidNormalizedUser(alt || key.remoteJid)
+    return this.prefix + jidNormalizedUser(alt || key.remoteJid)
+  }
+  /** chatKey (com prefixo do numero) -> jid do WhatsApp */
+  jid(chatKey) { return this.prefix && chatKey.startsWith(this.prefix) ? chatKey.slice(this.prefix.length) : chatKey }
+
+  dl(message, key) {
+    return downloadMediaMessage({ key, message }, 'buffer', {}, { logger: undefined, reuploadRequest: this.sock.updateMediaMessage })
+  }
+  /** Mensagem respondida (citada): tipo + como baixar. */
+  quotedOf(msg, jid) {
+    const m = msg.message || {}
+    const inner = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m.documentWithCaptionMessage?.message || m
+    const ci = Object.values(inner).find(v => v && typeof v === 'object' && v.contextInfo?.quotedMessage)?.contextInfo
+    if (!ci) return null
+    let q = ci.quotedMessage
+    q = q.ephemeralMessage?.message || q.viewOnceMessage?.message || q.viewOnceMessageV2?.message || q.documentWithCaptionMessage?.message || q
+    const fake = { message: q }
+    const md = this.mediaOf(fake)
+    const key = { remoteJid: jid, id: ci.stanzaId, fromMe: false, participant: ci.participant }
+    if (md) return { ...md, download: () => this.dl(q, key) }
+    const text = this.textOf(fake)
+    return text ? { kind: 'text', text } : null
   }
 
   async onUpsert(msg) {
@@ -120,7 +146,9 @@ export class WhatsApp {
     if (!msg.message || jid === 'status@broadcast' || jid.endsWith('@newsletter') || jid.endsWith('@broadcast')) return
     if (msg.message.protocolMessage || msg.message.reactionMessage || msg.message.pollUpdateMessage) return
     const group = isJidGroup(jid)
-    if (group && this.getSettings().ignoreGroups !== false) return
+    const media = this.getMedia()
+    const groupCmdOnly = group && this.getSettings().ignoreGroups !== false
+    if (groupCmdOnly && !media.groups) return
     const chatKey = this.chatKeyOf(msg.key)
     const text = this.textOf(msg)
     if (msg.key.fromMe) {
@@ -134,23 +162,32 @@ export class WhatsApp {
       }
       return
     }
+    // ---- comandos (/figurinha, /menu...) antes do funil
+    const md = this.mediaOf(msg)
+    const realJid = this.jid(chatKey)
+    const phone = realJid.endsWith('@s.whatsapp.net') ? realJid.split('@')[0] : (msg.key.participantAlt || msg.key.participant || '').split('@')[0]
+    const looksCmd = /^[/!.#]\s*[a-z0-9]/i.test(text.trim()) || (!text && md && ['image', 'video', 'gif'].includes(md.kind) && media.autoSticker && !group)
+    if (looksCmd && media.enabled !== false) {
+      const ctx = this.cmdCtx(msg, { chatKey, jid, text, md, phone, group })
+      if (await this.onCommand(ctx)) { this.sock.readMessages([msg.key]).catch(() => {}); return }
+    }
+    if (groupCmdOnly) return
     let finalText = text
-    let media = null
+    let mediaInfo = null
     if (!finalText) {
-      media = this.mediaOf(msg)
-      if (!media) return
-      finalText = media.label
-      if (media.kind === 'audio' && this.transcribe) {
+      mediaInfo = md
+      if (!mediaInfo) return
+      finalText = mediaInfo.label
+      if (mediaInfo.kind === 'audio' && this.transcribe) {
         try {
           const buf = await downloadMediaMessage(msg, 'buffer', {}, { logger: undefined, reuploadRequest: this.sock.updateMediaMessage })
-          const t = buf?.length && buf.length < 15_000_000 ? await this.transcribe(buf, media.mime) : null
+          const t = buf?.length && buf.length < 15_000_000 ? await this.transcribe(buf, mediaInfo.mime) : null
           if (t) { finalText = t; this.log.info(`🎤 Áudio transcrito: "${t.slice(0, 80)}"`) }
         } catch (e) { this.log.warn('Áudio não baixado: ' + e.message) }
       }
     }
-    const phone = chatKey.endsWith('@s.whatsapp.net') ? chatKey.split('@')[0] : ''
     this.sock.readMessages([msg.key]).catch(() => {})
-    await this.onMessage({ chatKey, jid, name: msg.pushName || '', phone, text: finalText, media: media?.kind || null, id: msg.key.id, isGroup: group })
+    await this.onMessage({ chatKey, jid, name: msg.pushName || '', phone: realJid.endsWith('@s.whatsapp.net') ? phone : '', text: finalText, media: mediaInfo?.kind || null, id: msg.key.id, isGroup: group, line: this.lineId })
   }
 
   async onPollUpdate({ key, update }) {
@@ -187,19 +224,47 @@ export class WhatsApp {
     if (this.botSent.size > 2000) this.botSent.delete(this.botSent.keys().next().value)
     this.db.bumpDaily('sent'); this.db.save()
   }
+  /** Contexto de um comando: dados da mensagem + como responder. */
+  cmdCtx(msg, { chatKey, jid, text, md, phone, group }) {
+    const out = async (content, opts = {}) => {
+      if (this.state !== 'open') return false
+      const r = await this.sock.sendMessage(jid, content, { quoted: msg, ...opts })
+      if (r?.key?.id) this.remember(r.key.id)
+      return true
+    }
+    return {
+      chatKey, phone, group, name: msg.pushName || '', text, line: this.lineId,
+      inFlow: this.db.session(chatKey)?.status === 'active',
+      media: md ? { ...md, download: () => this.dl(msg.message, msg.key) } : null,
+      quoted: this.quotedOf(msg, jid),
+      react: emoji => this.sock.sendMessage(jid, { react: { text: emoji, key: msg.key } }).catch(() => {}),
+      sendTo: (to, t) => this.send(to, t),
+      reply: {
+        text: t => out({ text: t }),
+        sticker: buf => out({ sticker: buf }),
+        image: (buf, caption = '') => out({ image: buf, caption }),
+        video: (buf, caption = '', gif = false) => out({ video: buf, caption, gifPlayback: gif }),
+        audio: buf => out({ audio: buf, mimetype: 'audio/ogg; codecs=opus', ptt: true }),
+        document: (buf, fileName, mimetype) => out({ document: buf, fileName, mimetype })
+      }
+    }
+  }
+
   async send(chatKey, text) {
     if (this.state !== 'open') { this.log.warn('WhatsApp offline - mensagem não enviada'); return false }
-    await this.typing(chatKey, text)
-    const r = await this.sock.sendMessage(chatKey, { text })
+    const jid = this.jid(chatKey)
+    await this.typing(jid, text)
+    const r = await this.sock.sendMessage(jid, { text })
     if (r?.key?.id) this.remember(r.key.id)
     return true
   }
   async sendPoll(chatKey, title, options, multi, meta) {
     if (this.state !== 'open') return false
     try {
-      await this.typing(chatKey, title)
+      const jid = this.jid(chatKey)
+      await this.typing(jid, title)
       const values = [...new Set(options.map(o => o.slice(0, 100)))]
-      const r = await this.sock.sendMessage(chatKey, { poll: { name: title.slice(0, 255), values, selectableCount: multi ? 0 : 1 } })
+      const r = await this.sock.sendMessage(jid, { poll: { name: title.slice(0, 255), values, selectableCount: multi ? 0 : 1 } })
       if (!r?.key?.id) return false
       this.remember(r.key.id)
       this.db.putPoll(r.key.id, { chatKey, flowId: meta.flowId, stepId: meta.stepId, options: values, message: JSON.stringify(r.message, BufferJSON.replacer) })

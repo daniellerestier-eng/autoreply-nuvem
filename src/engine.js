@@ -1,5 +1,6 @@
 // Motor do FUNIL na nuvem - porta do FlowEngine.kt (mesmas regras, mesmas mensagens).
 // O "transporte" (WhatsApp ou simulador) e injetado: send(chatKey, text), sendPoll(chatKey, title, opts, multi).
+import { lineOf } from './lines.js'
 import { parseSelection, validate, matchesAny, render, pollText, localNow, norm } from './text.js'
 
 export class Engine {
@@ -24,6 +25,7 @@ export class Engine {
     const { chatKey } = m
     const isNew = this.db.touchContact(chatKey, m.name, m.phone)
     if (!this.c.botEnabled) { this.log.info(`Robô desligado - "${m.name || chatKey}" não respondido`); return true }
+    if (this.lineEnabled && !this.lineEnabled(lineOf(chatKey))) return true
     if (this.isBlocked(chatKey, m.phone)) { this.log.info(`"${chatKey}" bloqueado`); return true }
     if (this.db.isPaused(chatKey)) { this.log.info(`"${m.name || chatKey}" em atendimento humano - bot em silêncio`); return true }
     const text = String(m.text || '').trim()
@@ -106,10 +108,11 @@ export class Engine {
   pickFlow(chatKey, text) {
     const flows = this.flows()
     if (!flows.length) return null
-    const kw = flows.find(f => f.trigger === 'keyword' && matchesAny(text, f.keywords))
+    const kw = flows.find(f => f.trigger === 'keyword' && (!f.lineId || f.lineId === lineOf(chatKey)) && matchesAny(text, f.keywords))
     if (kw) return kw
     const now = Date.now()
-    for (const f of flows.filter(f => f.trigger !== 'keyword')) {
+    const line = lineOf(chatKey)
+    for (const f of flows.filter(f => f.trigger !== 'keyword' && (!f.lineId || f.lineId === line || chatKey.startsWith('test:')))) {
       const last = this.db.lastRun(chatKey, f.id)
       const rh = f.repeatHours ?? 24
       if (last === 0 || (rh >= 0 && now - last > rh * 3_600_000)) return f

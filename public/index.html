@@ -67,22 +67,30 @@ textarea{min-height:76px;resize:vertical}
 .menu b{display:block}.menu small{color:var(--mut)}
 pre.log{white-space:pre-wrap;font:12px ui-monospace,monospace;color:var(--mut);max-height:60vh;overflow:auto;margin:0}
 .center{text-align:center}
+.stk{width:180px;height:180px;background:repeating-conic-gradient(#1a252c 0 25%,#141d23 0 50%) 0 0/20px 20px;border-radius:14px;display:grid;place-items:center}.stk img{max-width:170px;max-height:170px}
+.msg.media{padding:4px;max-width:260px}.msg.media img,.msg.media video{max-width:100%;border-radius:10px;display:block}.msg audio{max-width:240px}
+.cmdrow{border-top:1px solid var(--line);padding:10px 0}.cmdrow:first-of-type{border:0}.cmdrow code{color:var(--acc);font:700 15px ui-monospace,monospace}
+.tagai{font-size:11px;background:#13362a;color:var(--acc);padding:2px 7px;border-radius:99px}
+.line .row{flex-wrap:nowrap}nav.tabs button{font-size:10.5px}
+details summary{cursor:pointer}
 </style></head><body>
 <header class="top"><div class="in"><div class="logo">🤖</div><div class="brand">AutoReply</div><div class="grow"></div><span id="saved" class="saved"></span><div class="pill"><span id="dot" class="dot"></span><span id="stxt">…</span></div></div></header>
 <nav class="tabs hide" id="tabs"><div class="in">
  <button data-t="home"><span>🏠</span>Início</button><button data-t="flow"><span>💬</span>Conversa</button>
- <button data-t="ai"><span>🧠</span>IA</button><button data-t="leads"><span>📋</span>Clientes</button><button data-t="more"><span>☰</span>Mais</button>
+ <button data-t="ai"><span>🧠</span>IA</button><button data-t="cmd"><span>⚡</span>Comandos</button><button data-t="leads"><span>📋</span>Clientes</button><button data-t="more"><span>☰</span>Mais</button>
 </div></nav>
 <main class="wrap" id="v"></main>
 <div class="toast" id="toast"></div>
+<script src="/cmd.js"></script>
 <script>
 'use strict'
 const $=s=>document.querySelector(s), V=()=>$('#v')
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const uid=()=>Math.random().toString(16).slice(2,10)
+const P0=new URLSearchParams(location.search).get('p')
 let T=new URLSearchParams(location.search).get('token')||decodeURIComponent((location.hash.match(/token=([^&]+)/)||[])[1]||'')||localStorage.arToken||''
 if(T){localStorage.arToken=T;history.replaceState(null,'',location.pathname)}
-let S={},C=null,tab=localStorage.arTab||'home',saveTimer=null
+let S={},C=null,tab=P0||localStorage.arTab||'home',saveTimer=null
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2200)}
 async function api(p,b){const r=await fetch(p,{method:b?'POST':'GET',headers:{Authorization:'Bearer '+T,'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined});let j={};try{j=await r.json()}catch{}
  if(r.status===401){T='';localStorage.removeItem('arToken');boot();throw new Error(j.error||'Sem acesso')}
@@ -110,14 +118,14 @@ async function refresh(){S=await api('/api/status');const on=S.state==='open'
  $('#dot').className='dot '+(on?(S.botEnabled?'on':'wait'):S.state==='qr'||S.state==='logged_out'?'wait':'bad')
  $('#stxt').textContent=on?(S.botEnabled?'Respondendo':'Pausado'):S.state==='qr'||S.state==='logged_out'?'Conectar WhatsApp':'Conectando…'}
 async function loadCfg(){C=await api('/api/config');C.flows=C.flows||[];if(!C.flows.length){C.flows.push(sampleFlow());await flush()}}
-const flush=()=>{clearTimeout(saveTimer);return api('/api/config',{flows:C.flows,settings:C.settings,ai:C.ai,flowsEnabled:C.flowsEnabled,botEnabled:C.botEnabled,source:'web'}).then(()=>{$('#saved').textContent='Salvo ✓'})}
-function save(now){clearTimeout(saveTimer);$('#saved').textContent='Salvando…';saveTimer=setTimeout(async()=>{try{await api('/api/config',{flows:C.flows,settings:C.settings,ai:C.ai,flowsEnabled:C.flowsEnabled,botEnabled:C.botEnabled,source:'web'});$('#saved').textContent='Salvo ✓'}catch(e){$('#saved').textContent='';toast('Não salvou: '+e.message)}},now?10:700)}
+const flush=()=>{clearTimeout(saveTimer);return api('/api/config',{flows:C.flows,settings:C.settings,ai:C.ai,media:C.media,flowsEnabled:C.flowsEnabled,botEnabled:C.botEnabled,source:'web'}).then(()=>{$('#saved').textContent='Salvo ✓'})}
+function save(now){clearTimeout(saveTimer);$('#saved').textContent='Salvando…';saveTimer=setTimeout(async()=>{try{await api('/api/config',{flows:C.flows,settings:C.settings,ai:C.ai,media:C.media,flowsEnabled:C.flowsEnabled,botEnabled:C.botEnabled,source:'web'});$('#saved').textContent='Salvo ✓'}catch(e){$('#saved').textContent='';toast('Não salvou: '+e.message)}},now?10:700)}
 setInterval(()=>{if(T&&!document.hidden)refresh().then(()=>{if(tab==='home')paintHome()}).catch(()=>{})},4000)
 
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>go(b.dataset.t))
-function go(t){tab=t;if(['home','flow','ai','leads','more'].includes(t))localStorage.arTab=t
+function go(t){tab=t;if(['home','flow','ai','cmd','leads','more'].includes(t))localStorage.arTab=t
  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t||(b.dataset.t==='more'&&['settings','share','test','log','welcome','android'].includes(t))))
- ;({home,flow,ai,leads,more,settings,share,test,log,welcome,android})[t]();scrollTo(0,0)}
+ ;({home,flow,ai,cmd,leads,more,settings,share,test,log,welcome,android})[t]();scrollTo(0,0)}
 const sw=(id,label,on)=>`<label class="sw"><input type="checkbox" id="${id}" ${on?'checked':''}><i></i><span>${label}</span></label>`
 const bind=(id,fn,ev='change')=>{const e=document.getElementById(id);if(e)e.addEventListener(ev,()=>fn(e.type==='checkbox'?e.checked:e.value,e))}
 
@@ -125,25 +133,25 @@ const bind=(id,fn,ev='change')=>{const e=document.getElementById(id);if(e)e.addE
 function home(){V().innerHTML=`<div id="hm"></div>`;paintHome(true)}
 let pairCode=''
 async function paintHome(first){const el=$('#hm');if(!el)return;const on=S.state==='open',t=S.today||{}
- if(!first&&el.dataset.st===S.state+S.botEnabled+(S.qr||'').length){$('#s1').textContent=t.received;$('#s2').textContent=t.sent;$('#s3').textContent=t.leads;return}
- el.dataset.st=S.state+S.botEnabled+(S.qr||'').length
- let h=`<div class="card hero center"><div style="font-size:46px">${on?(S.botEnabled?'🤖':'😴'):'📱'}</div>
-  <div class="big">${on?(S.botEnabled?'Respondendo 24h':'Robô pausado'):'Falta conectar o WhatsApp'}</div>
-  <div class="mut">${on?`+${esc((S.me?.id||'').split('@')[0])} · ${S.flows} conversa(s) · IA ${S.aiReady?'ligada':'desligada'}`:'Uma vez só. Leva 1 minuto.'}</div>
-  ${on?`<div style="height:12px"></div><button class="btn ${S.botEnabled?'sec':''}" id="tgl">${S.botEnabled?'⏸ Pausar robô':'▶ Ligar robô'}</button>`:''}</div>`
- if(!on){h+=`<h2>Conectar o WhatsApp</h2><div class="card"><p>No celular do número que vai responder: <b>WhatsApp → ⋮ → Aparelhos conectados → Conectar aparelho → Conectar com número de telefone</b> e digite o código.</p>
-  ${pairCode?`<div class="code">${esc(pairCode)}</div><button class="btn ghost" id="newc">Gerar outro código</button>`:`<label class="f">Número com 55 + DDD</label><div class="row"><input id="ph" class="grow" inputmode="numeric" placeholder="5511912345678" style="flex:1"><button class="btn" id="pair">Gerar código</button></div>`}
-  <p class="mut warn">⚠️ Use de preferência um número secundário (conexão não oficial).</p></div>
-  ${S.qr?`<div class="card center"><p class="mut">Ou leia o QR com o celular (se estiver vendo esta tela no computador):</p><img class="qr" src="${S.qr}"></div>`:''}`}
+ const key=S.botEnabled+linesKey()
+ if(!first&&el.dataset.st===key){$('#s1').textContent=t.received;$('#s2').textContent=t.sent;$('#s3').textContent=t.leads;return}
+ el.dataset.st=key
+ const anyOn=(S.lines||[]).some(l=>l.connected)||on
+ let h=`<div class="card hero center"><div style="font-size:46px">${anyOn?(S.botEnabled?'🤖':'😴'):'📱'}</div>
+  <div class="big">${anyOn?(S.botEnabled?'Respondendo 24h':'Robô pausado'):'Falta conectar o WhatsApp'}</div>
+  <div class="mut">${anyOn?`${(S.lines||[]).filter(l=>l.connected).length} número(s) · ${S.flows} conversa(s) · IA ${S.aiReady?'ligada':'desligada'}`:'Uma vez só. Leva 1 minuto.'}</div>
+  ${anyOn?`<div style="height:12px"></div><button class="btn ${S.botEnabled?'sec':''}" id="tgl">${S.botEnabled?'⏸ Pausar robô':'▶ Ligar robô'}</button>`:''}</div>`
+ h+=linesHtml()
  h+=`<h2>Hoje</h2><div class="stats"><div class="stat"><b id="s1">${t.received||0}</b><small>recebidas</small></div><div class="stat"><b id="s2">${t.sent||0}</b><small>enviadas</small></div><div class="stat"><b id="s3">${t.leads||0}</b><small>respostas</small></div></div>
+ <div class="stats" style="margin-top:10px;grid-template-columns:1fr"><div class="stat"><b>${t.commands||0}</b><small>⚡ comandos usados hoje</small></div></div>
  <h2>Atalhos</h2><div class="menu">
   <button onclick="go('flow')"><span class="ic">💬</span><span><b>Montar a conversa</b><small>Boas-vindas, enquetes e perguntas</small></span></button>
+  <button onclick="go('cmd')"><span class="ic">⚡</span><span><b>Figurinhas e comandos</b><small>/fig, /semfundo, /anime, /falar…</small></span></button>
   <button onclick="go('test')"><span class="ic">🧪</span><span><b>Testar como cliente</b><small>Simule aqui mesmo</small></span></button>
   <button onclick="go('android')"><span class="ic">📲</span><span><b>Usar também no app Android</b><small>Código de acesso para o app</small></span></button></div>`
  el.innerHTML=h
  bind('tgl',async()=>{await api('/api/bot',{enabled:!S.botEnabled});C.botEnabled=!S.botEnabled;await refresh();paintHome(true)},'click')
- bind('pair',async()=>{const n=$('#ph').value.replace(/\D/g,'');if(n.length<12)return toast('Use 55 + DDD + número');toast('Gerando…');try{pairCode=(await api('/api/pair',{phone:n})).code;paintHome(true)}catch(e){toast(e.message)}},'click')
- bind('newc',()=>{pairCode='';paintHome(true)},'click')
+ wireLines(()=>paintHome(true))
 }
 
 // ------------------------------------------------------------------ CONVERSA (editor)
@@ -158,6 +166,7 @@ function flow(){const f=mainFlow();const on=C.flowsEnabled!==false&&f.enabled!==
  <div class="card">${sw('fon','<b>'+(on?'Ligada':'Desligada')+'</b>',on)}
   <label class="f">Começa com</label><div class="chips">${[['first','1ª mensagem do cliente'],['keyword','Quando escrever uma palavra']].map(([k,l])=>`<button class="chip ${f.trigger===k||(k==='first'&&f.trigger==='any')?'on':''}" data-trig="${k}">${l}</button>`).join('')}</div>
   ${f.trigger==='keyword'?`<input id="kw" value="${esc(f.keywords)}" placeholder="Ex: oi, menu, orçamento">`:`<label class="f">Mandar de novo para o mesmo cliente</label><div class="chips">${[[0,'Sempre (ao terminar)'],[1,'Depois de 1 hora'],[24,'Depois de 1 dia'],[-1,'Só 1 vez']].map(([k,l])=>`<button class="chip ${(f.repeatHours??24)===k||(k===24&&![0,1,-1].includes(f.repeatHours??24))?'on':''}" data-rep="${k}">${l}</button>`).join('')}</div>
+  ${(S.lines||[]).length>1?`<label class="f">Responde em</label><div class="chips"><button class="chip ${!f.lineId?'on':''}" data-line="">Todos os números</button>${S.lines.map(l=>`<button class="chip ${f.lineId===l.id?'on':''}" data-line="${l.id}">${esc(l.name)}</button>`).join('')}</div>`:''}
   <button class="btn ghost" id="reset">↺ Reiniciar para todos (volta da 1ª mensagem)</button>`}</div>
  <h2>O cliente recebe</h2>
  <div class="bubble"><div class="tag">👋 BOAS-VINDAS</div><textarea id="wel" placeholder="Mensagem curta de boas-vindas">${esc(f.welcome)}</textarea></div>`
@@ -170,6 +179,7 @@ function flow(){const f=mainFlow();const on=C.flowsEnabled!==false&&f.enabled!==
  V().innerHTML=h
  bind('fon',v=>{C.flowsEnabled=v;f.enabled=v;if(v&&!C.botEnabled){C.botEnabled=true;api('/api/bot',{enabled:true})}save();flow()})
  document.querySelectorAll('[data-trig]').forEach(b=>b.onclick=()=>{f.trigger=b.dataset.trig;save();flow()})
+ document.querySelectorAll('[data-line]').forEach(b=>b.onclick=()=>{f.lineId=b.dataset.line;save();flow()})
  document.querySelectorAll('[data-rep]').forEach(b=>b.onclick=()=>{f.repeatHours=+b.dataset.rep;save();flow()})
  bind('kw',v=>{f.keywords=v;save()},'input');bind('wel',v=>{f.welcome=v;save()},'input');bind('fin',v=>{f.final=v;save()},'input');bind('aip',v=>{f.aiFinalPrompt=v;save()},'input')
  bind('aif',v=>{f.aiFinal=v;save();flow()})
@@ -245,12 +255,13 @@ async function leads(){V().innerHTML=`<h1>Clientes</h1><p class="sub">O que cada
  $('#csv').onclick=()=>{const keys=[...new Set(l.leads.flatMap(x=>Object.keys(x.answers||{})))];const q=v=>'"'+String(v??'').replace(/"/g,'""')+'"'
   const csv=['Data;Nome;Telefone;Conversa;'+keys.join(';'),...l.leads.map(x=>[new Date(x.at).toLocaleString('pt-BR'),x.name,x.phone,x.flowName,...keys.map(k=>x.answers?.[k])].map(q).join(';'))].join('\n')
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['﻿'+csv],{type:'text/csv'}));a.download='clientes-autoreply.csv';a.click()}
- const dc=()=>{$('#cl').innerHTML=c.contacts.filter(x=>!x.chatKey.startsWith('test:')).map(x=>{const p=x.pausedUntil>Date.now();return`<div class="lead row"><div class="grow"><b>${esc(x.name||x.chatKey.split('@')[0])}</b><div class="mut">${esc(x.chatKey.split('@')[0])} · ${x.msgs||0} msg · ${(x.tags||[]).map(esc).join(', ')}</div></div><button class="btn sm ${p?'':'sec'}" data-pz="${esc(x.chatKey)}" data-p="${p?1:0}">${p?'▶ Robô volta':'⏸ Pausar robô'}</button></div>`}).join('')||'<span class="mut">Nenhum contato ainda.</span>'
+ const dc=()=>{$('#cl').innerHTML=c.contacts.filter(x=>!x.chatKey.startsWith('test:')).map(x=>{const p=x.pausedUntil>Date.now();return`<div class="lead row"><div class="grow"><b>${esc(x.name||stripLine(x.chatKey).split('@')[0])}</b><div class="mut">${esc(stripLine(x.chatKey).split('@')[0])}${(S.lines||[]).length>1?' · 📱 '+esc(lineName(x.chatKey)):''} · ${x.msgs||0} msg · ${(x.tags||[]).map(esc).join(', ')}</div></div><button class="btn sm ${p?'':'sec'}" data-pz="${esc(x.chatKey)}" data-p="${p?1:0}">${p?'▶ Robô volta':'⏸ Pausar robô'}</button></div>`}).join('')||'<span class="mut">Nenhum contato ainda.</span>'
   document.querySelectorAll('[data-pz]').forEach(b=>b.onclick=async()=>{const k=b.dataset.pz,p=b.dataset.p==='1';await api('/api/contact/pause',{chatKey:k,minutes:p?0:720});const x=c.contacts.find(y=>y.chatKey===k);x.pausedUntil=p?0:Date.now()+720*60000;dc();toast(p?'Robô volta a responder':'Robô pausado 12h para este contato')})}
  dc()}
 
 // ------------------------------------------------------------------ MAIS
 function more(){V().innerHTML=`<h1>Mais</h1><div class="menu">
+ <button onclick="go('cmd')"><span class="ic">⚡</span><span><b>Figurinhas e comandos</b><small>/fig, IA de imagem, voz, PDF</small></span></button>
  <button onclick="go('test')"><span class="ic">🧪</span><span><b>Testar o robô</b><small>Simule um cliente</small></span></button>
  <button onclick="go('share')"><span class="ic">📤</span><span><b>Compartilhar / importar conversa</b><small>Código AR1 (igual ao app)</small></span></button>
  <button onclick="go('settings')"><span class="ic">⚙️</span><span><b>Ajustes</b><small>Lembrete, atendente, horário, bloqueados</small></span></button>
@@ -259,7 +270,7 @@ function more(){V().innerHTML=`<h1>Mais</h1><div class="menu">
  <button id="lo"><span class="ic">🔌</span><span><b>Desconectar o WhatsApp</b><small>Para trocar de número</small></span></button>
  <button id="out"><span class="ic">🚪</span><span><b>Sair deste navegador</b><small>Pede o código de acesso de novo</small></span></button></div>
  <p class="mut center">AutoReply Nuvem v${esc(S.version||'')} · servidor privado</p>`
- bind('lo',async()=>{if(!confirm('Desconectar o WhatsApp deste servidor?'))return;await api('/api/logout',{});pairCode='';await refresh();go('home')},'click')
+ bind('lo',async()=>{if(!confirm('Desconectar o WhatsApp principal?'))return;await api('/api/logout',{line:'main'});pairCode='';await refresh();go('home')},'click')
  bind('out',()=>{if(!confirm('Sair? Guarde seu código de acesso antes.'))return;localStorage.removeItem('arToken');T='';boot()},'click')}
 function welcome(){V().innerHTML=`<div class="card hero"><h1>🎉 Acesso criado!</h1><p>Este é o seu <b>código de acesso privado</b>. Guarde num lugar seguro: ele é a chave do seu servidor.</p><div class="mono" id="ac">${esc(appCode())}</div><div style="height:10px"></div><button class="btn big" id="cp">📋 Copiar código</button></div>
  <div class="card"><b>Próximo passo:</b> conectar o seu WhatsApp. Leva 1 minuto.</div><button class="btn big" onclick="go('home')">Conectar o WhatsApp →</button>`
@@ -305,13 +316,14 @@ async function share(){const code=await encodeShare(),f=mainFlow()
 // ------------------------------------------------------------------ TESTAR
 function test(){V().innerHTML=`<h1>🧪 Testar</h1><p class="sub">Converse como se fosse um cliente. Usa a conversa e a IA do servidor.</p>
  <div class="card"><div class="chat" id="ch"><div class="mut center">Mande "oi" para começar</div></div>
- <div class="row" style="margin-top:10px"><input id="ti" placeholder="Mensagem do cliente" style="flex:1"><button class="btn" id="ts">Enviar</button></div>
+ <div class="row" style="margin-top:10px"><label class="btn sec" title="Anexar foto"><input type="file" id="tf" accept="image/*,video/*,application/pdf" hidden>📎</label><input id="ti" placeholder="Mensagem (ou /fig com foto)" style="flex:1"><button class="btn" id="ts">Enviar</button></div>
  <button class="btn ghost" id="tr">↺ Recomeçar teste</button></div>`
  const add=(html,me)=>{if(!$('#ch'))return;const d=document.createElement('div');d.className=me?'msg me':'';d.innerHTML=html;$('#ch').appendChild(d);$('#ch').scrollTop=1e9}
- const send=async t=>{if(!t)return;add(esc(t),true);try{await flush();const r=await api('/api/test',{text:t,session:'web'});if(!r.replies.length)add('<div class="msg mut">(sem resposta)</div>')
-  for(const x of r.replies){if(x.type==='poll'){add(`<div class="poll"><b>📊 ${esc(x.title)}</b><div class="mut">${x.multi?'Selecione uma ou mais':'Selecione uma opção'}</div>${x.options.map((o,i)=>`<button data-po="${esc(o)}"><span class="o ${x.multi?'sq':''}" style="width:18px;height:18px;border:2px solid var(--acc);border-radius:${x.multi?'5px':'50%'}"></span>${esc(o)}</button>`).join('')}</div>`)}else add(`<div class="msg">${esc(x.text)}</div>`)}
+ let att=null;$('#tf').onchange=async e=>{const f=e.target.files[0];if(f){att={name:f.name,data:await fileData(f)};toast('📎 '+f.name+' anexado')}}
+ const send=async t=>{if(!t&&!att)return;add((att?.data.startsWith('data:image')?`<img src="${att.data}" style="max-width:150px;border-radius:8px;display:block">`:'')+esc(t),true);const file=att;att=null;try{await flush();const r=await api('/api/test',{text:t,session:'web',file:file?.data,fileName:file?.name});if(!r.replies.length)add('<div class="msg mut">(sem resposta)</div>')
+  for(const x of r.replies){if(x.type==='poll'){add(`<div class="poll"><b>📊 ${esc(x.title)}</b><div class="mut">${x.multi?'Selecione uma ou mais':'Selecione uma opção'}</div>${x.options.map((o,i)=>`<button data-po="${esc(o)}"><span class="o ${x.multi?'sq':''}" style="width:18px;height:18px;border:2px solid var(--acc);border-radius:${x.multi?'5px':'50%'}"></span>${esc(o)}</button>`).join('')}</div>`)}else add(replyHtml(x))}
   document.querySelectorAll('[data-po]').forEach(b=>b.onclick=()=>send(b.dataset.po))}catch(e){add(`<div class="msg">❌ ${esc(e.message)}</div>`)}}
- $('#ts').onclick=()=>{send($('#ti').value.trim());$('#ti').value=''};$('#ti').onkeydown=e=>{if(e.key==='Enter')$('#ts').click()}
+ $('#ts').onclick=()=>{send($('#ti').value.trim());$('#ti').value=''};$('#ch').innerHTML='<div class="mut center">Mande "oi" para a conversa, ou /menu para ver os comandos</div>';$('#ti').onkeydown=e=>{if(e.key==='Enter')$('#ts').click()}
  $('#tr').onclick=async()=>{await api('/api/test',{reset:true,session:'web'});$('#ch').innerHTML='<div class="mut center">Mande "oi" para começar</div>'}}
 boot()
 </script></body></html>

@@ -1,0 +1,158 @@
+'use strict'
+// Painel: varios numeros, pagina de Comandos (figurinhas, IA de imagem, voz) e laboratorio de teste.
+const pairCodes = {}
+const lineName = k => { const i = String(k).indexOf('~'); if (i < 0) return (S.lines || [])[0]?.name || 'Principal'; return (S.lines || []).find(l => l.id === k.slice(0, i))?.name || k.slice(0, i) }
+const stripLine = k => String(k).replace(/^[a-z0-9]+~/, '')
+
+/** Uma resposta do robo como bolha (texto, figurinha, foto, video, audio, documento). */
+function replyHtml(x) {
+  if (x.type === 'sticker') return `<div class="stk"><img src="${x.data}" alt="figurinha"></div>`
+  if (x.type === 'image') return `<div class="msg media"><img src="${x.data}" alt="">${x.caption ? `<div>${esc(x.caption)}</div>` : ''}</div>`
+  if (x.type === 'video') return `<div class="msg media"><video src="${x.data}" autoplay loop muted playsinline></video></div>`
+  if (x.type === 'audio') return `<div class="msg"><div class="mut" style="margin-bottom:6px">🎤 Áudio de voz</div><audio controls src="${x.data}"></audio></div>`
+  if (x.type === 'document') return `<div class="msg">📎 <a href="${x.data}" download="${esc(x.name)}">${esc(x.name)}</a></div>`
+  return `<div class="msg">${fmtWa(x.text)}</div>`
+}
+/** *negrito* _italico_ do WhatsApp */
+const fmtWa = t => esc(t).replace(/\*([^*\n]+)\*/g, '<b>$1</b>').replace(/(^|\s)_([^_\n]+)_/g, '$1<i>$2</i>')
+
+/** Le um arquivo; fotos grandes sao reduzidas (envio rapido). */
+async function fileData(file) {
+  if (file.type.startsWith('image/') && !file.type.includes('gif') && file.size > 1_500_000) {
+    const bmp = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height))
+    const c = document.createElement('canvas'); c.width = bmp.width * k; c.height = bmp.height * k
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height)
+    return c.toDataURL('image/jpeg', 0.88)
+  }
+  if (file.size > 16_000_000) throw new Error('Arquivo grande demais (máx. 16 MB)')
+  return new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r.readAsDataURL(file) })
+}
+
+// ------------------------------------------------------------------ numeros (Inicio)
+function linesKey() { return JSON.stringify((S.lines || []).map(l => [l.id, l.state, l.enabled, l.name, (l.qr || '').length, pairCodes[l.id] || ''])) }
+function linesHtml() {
+  const L = S.lines || [{ id: 'main', name: 'Principal', state: S.state, me: S.me, qr: S.qr, enabled: true }]
+  let h = `<h2>Números de WhatsApp</h2>`
+  for (const l of L) {
+    const on = l.state === 'open', num = (l.me?.id || '').split('@')[0]
+    h += `<div class="card line"><div class="row"><span class="dot ${on ? (l.enabled ? 'on' : 'wait') : l.state === 'qr' || l.state === 'logged_out' ? 'wait' : 'bad'}"></span>
+      <div class="grow"><b>${esc(l.name)}</b><div class="mut">${on ? '+' + esc(num) + (l.enabled ? ' · respondendo' : ' · pausado') : l.state === 'qr' || l.state === 'logged_out' ? 'Falta conectar' : 'Conectando…'}</div></div>
+      <button class="btn sec sm" data-lmenu="${l.id}">⋯</button></div>`
+    if (!on) {
+      h += `<p class="mut" style="margin:10px 0 6px">No celular desse número: <b>WhatsApp → ⋮ → Aparelhos conectados → Conectar aparelho → Conectar com número de telefone</b>.</p>`
+      h += pairCodes[l.id] ? `<div class="code">${esc(pairCodes[l.id])}</div><button class="btn ghost" data-newc="${l.id}">Gerar outro código</button>`
+        : `<div class="row"><input data-ph="${l.id}" inputmode="numeric" placeholder="55 + DDD + número" style="flex:1"><button class="btn" data-pair="${l.id}">Gerar código</button></div>`
+      if (l.qr) h += `<details style="margin-top:8px"><summary class="mut">Ou ler QR Code (computador)</summary><div class="center"><img class="qr" src="${l.qr}"></div></details>`
+    }
+    h += `<div class="lmenu hide" id="lm_${l.id}"><div class="row" style="margin-top:10px">
+      <button class="btn sec sm" data-lren="${l.id}">✏️ Renomear</button>
+      ${on ? `<button class="btn sec sm" data-lpause="${l.id}">${l.enabled ? '⏸ Pausar este número' : '▶ Voltar a responder'}</button><button class="btn bad sm" data-lout="${l.id}">🔌 Desconectar</button>` : ''}
+      ${l.id !== 'main' ? `<button class="btn bad sm" data-ldel="${l.id}">🗑 Remover</button>` : ''}</div></div></div>`
+  }
+  h += `<button class="btn sec" id="addline" style="width:100%">➕ Adicionar outro número</button>
+    <p class="mut center" style="font-size:12.5px">Todos usam a mesma conversa e os mesmos comandos. Na aba Conversa dá para escolher um número só.</p>`
+  return h
+}
+function wireLines(rerender) {
+  document.querySelectorAll('[data-pair]').forEach(b => b.onclick = async () => {
+    const id = b.dataset.pair, n = document.querySelector(`[data-ph="${id}"]`).value.replace(/\D/g, '')
+    if (n.length < 12) return toast('Use 55 + DDD + número')
+    toast('Gerando código…')
+    try { pairCodes[id] = (await api('/api/pair', { phone: n, line: id })).code; rerender() } catch (e) { toast(e.message) }
+  })
+  document.querySelectorAll('[data-newc]').forEach(b => b.onclick = () => { delete pairCodes[b.dataset.newc]; rerender() })
+  document.querySelectorAll('[data-lmenu]').forEach(b => b.onclick = () => document.getElementById('lm_' + b.dataset.lmenu).classList.toggle('hide'))
+  document.querySelectorAll('[data-lren]').forEach(b => b.onclick = async () => {
+    const l = S.lines.find(x => x.id === b.dataset.lren); const n = window.prompt ? prompt('Nome deste número:', l.name) : null
+    if (n) { await api('/api/lines/update', { id: l.id, name: n }); await refresh(); rerender() }
+  })
+  document.querySelectorAll('[data-lpause]').forEach(b => b.onclick = async () => { const l = S.lines.find(x => x.id === b.dataset.lpause); await api('/api/lines/update', { id: l.id, enabled: !l.enabled }); await refresh(); rerender() })
+  document.querySelectorAll('[data-lout]').forEach(b => b.onclick = async () => { if (!confirm('Desconectar este WhatsApp?')) return; await api('/api/logout', { line: b.dataset.lout }); delete pairCodes[b.dataset.lout]; await refresh(); rerender() })
+  document.querySelectorAll('[data-ldel]').forEach(b => b.onclick = async () => { if (!confirm('Remover este número do servidor?')) return; await api('/api/lines/remove', { id: b.dataset.ldel }); await refresh(); rerender() })
+  bind('addline', async () => {
+    const n = window.prompt ? prompt('Nome do novo número (ex: Loja 2, Suporte):', 'Número ' + ((S.lines || []).length + 1)) : 'Novo número'
+    if (!n) return
+    try { await api('/api/lines/add', { name: n }); toast('Número adicionado. Agora conecte o WhatsApp dele.'); await refresh(); rerender() } catch (e) { toast(e.message) }
+  }, 'click')
+}
+
+// ------------------------------------------------------------------ COMANDOS
+const LAB = [
+  ['/fig', '🎨 Figurinha', 'img'], ['/fig bom dia', '💬 Figurinha com texto', 'img'], ['/redonda', '⭕ Redonda', 'img'], ['/semfundo', '✂️ Sem fundo', 'img'],
+  ['/anime', '🌸 Anime', 'img'], ['/cartoon', '🖍️ Cartoon', 'img'], ['/3d', '🧸 3D', 'img'], ['/pixel', '👾 Pixel', 'img'], ['/aquarela', '🎨 Aquarela', 'img'], ['/hq', '💥 Quadrinhos', 'img'],
+  ['/editar coloque óculos escuros', '✨ Editar', 'img'], ['/resumo', '📄 Ler documento', 'doc'],
+  ['/criar um golden retriever astronauta na lua', '🖼️ Criar imagem'], ['/meme quando o cliente responde rápido', '😂 Meme'], ['/figia um pug de óculos fazendo joinha', '🤖 Figurinha por IA'],
+  ['/falar Olá! Seu horário está confirmado.', '🔊 Falar'], ['/clima São Paulo', '🌦️ Clima'], ['/cotacao', '💱 Cotação'], ['/cep 01310100', '📮 CEP'], ['/qr https://wa.me/5511999999999', '🔳 QR Code'], ['/menu', '📜 Menu']
+]
+let labFile = null, catalog = null
+async function cmd() {
+  const m = C.media || (C.media = {})
+  V().innerHTML = `<h1>⚡ Comandos e figurinhas</h1><p class="sub">Seus clientes mandam <b>/fig</b> com uma foto e recebem figurinha na hora. Tem IA de imagem, voz, leitura de PDF e muito mais.</p>
+  <div class="card hero">${sw('men', '<b>Comandos ligados</b>', m.enabled !== false)}
+    <div class="mut">${S.mediaReady ? '✅ IA de imagem e voz pronta' : '⚠️ IA de imagem/voz sem chave: figurinhas, clima, CEP e QR já funcionam. Coloque a chave abaixo para liberar /anime, /semfundo, /criar, /falar…'}</div></div>
+
+  <h2>🧪 Laboratório: teste aqui</h2>
+  <div class="card"><div class="row"><label class="btn sec" style="flex:1"><input type="file" id="lf" accept="image/*,video/*,application/pdf,text/plain" hidden>📎 <span id="lfn">Escolher foto, vídeo ou PDF</span></label></div>
+   <div id="lprev" class="center"></div>
+   <div class="chips" style="margin-top:10px">${LAB.map(([c, l, need]) => `<button class="chip" data-lab="${esc(c)}" data-need="${need || ''}">${l}</button>`).join('')}</div>
+   <div class="row"><input id="lc" placeholder="/fig texto em cima | texto embaixo" style="flex:1"><button class="btn" id="lrun">▶ Rodar</button></div>
+   <div id="lout" class="chat" style="margin-top:12px"></div></div>
+
+  <h2>Quem pode usar</h2><div class="card">
+   <div class="chips">${[['all', 'Todo mundo'], ['list', 'Só números da lista'], ['admins', 'Só administradores']].map(([k, l]) => `<button class="chip ${(m.who || 'all') === k ? 'on' : ''}" data-who="${k}">${l}</button>`).join('')}</div>
+   ${m.who === 'list' ? `<label class="f">Números liberados (vírgula)</label><input id="mal" value="${esc(m.allowList)}" placeholder="5511999998888, 5521988887777">` : ''}
+   <label class="f">Administradores (podem /status, /robo, /reiniciar, /leads, /enviar e sem limite)</label><input id="madm" value="${esc(m.admins)}" placeholder="5511999998888">
+   ${sw('mgr', 'Funcionar também em <b>grupos</b> (só comandos, a conversa automática não roda em grupo)', m.groups !== false)}
+   ${sw('mauto', 'Foto ou vídeo <b>sem legenda</b> vira figurinha automaticamente (fora da conversa)', !!m.autoSticker)}
+   <label class="f">Limite de comandos de IA por pessoa por dia (0 = sem limite)</label><input id="mlim" type="number" value="${m.dailyLimit ?? 15}"></div>
+
+  <h2>Figurinhas</h2><div class="card">
+   <label class="f">Nome do pacote (aparece ao tocar na figurinha)</label><input id="mpk" value="${esc(m.pack)}" placeholder="Ex: Loja do Maycon">
+   <label class="f">Autor</label><input id="mau" value="${esc(m.author)}" placeholder="Ex: @maycon">
+   ${sw('mpng', 'No /semfundo mandar também o PNG transparente', !!m.bgPng)}
+   <label class="f">Título do /menu</label><input id="mmt" value="${esc(m.menuTitle)}"></div>
+
+  <h2>IA de imagem e voz</h2><div class="card">
+   <p class="mut">Deixe a chave em branco para usar a mesma da aba IA (precisa ser Gemini ou ChatGPT).</p>
+   <div class="chips">${[['gemini', 'Gemini (Nano Banana)'], ['openai', 'ChatGPT (GPT Image)']].map(([k, l]) => `<button class="chip ${(m.imageProvider || 'gemini') === k ? 'on' : ''}" data-ip="${k}">${l}</button>`).join('')}</div>
+   <label class="f">Chave só para imagem/voz (opcional)</label><input id="mik" type="password" placeholder="${m.imageKey ? '•••••• (salva)' : 'vazio = usa a chave da aba IA'}">
+   <label class="f">Chave remove.bg (opcional, recorte perfeito no /semfundo)</label><input id="mrb" type="password" placeholder="${m.removeBgKey ? '•••••• (salva)' : 'remove.bg → API key (50 grátis/mês)'}">
+   <label class="f">Voz do /falar</label><select id="mvo">${((m.imageProvider || C.ai.provider) === 'openai' ? ['nova', 'alloy', 'shimmer', 'coral', 'echo', 'onyx', 'sage'] : ['Kore', 'Aoede', 'Leda', 'Zephyr', 'Puck', 'Charon', 'Fenrir', 'Orus']).map(v => `<option ${m.voice === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+
+  <h2>Todos os comandos</h2><div class="row"><button class="btn sec" id="cpmenu">📋 Copiar o /menu para divulgar</button></div><div id="cat" style="margin-top:12px">Carregando…</div>`
+
+  const sv = () => { save() }
+  bind('men', v => { m.enabled = v; sv() })
+  document.querySelectorAll('[data-who]').forEach(b => b.onclick = () => { m.who = b.dataset.who; sv(); cmd() })
+  document.querySelectorAll('[data-ip]').forEach(b => b.onclick = () => { m.imageProvider = b.dataset.ip; m.voice = ''; sv(); cmd() })
+  for (const [id, k] of [['mal', 'allowList'], ['madm', 'admins'], ['mpk', 'pack'], ['mau', 'author'], ['mmt', 'menuTitle']]) bind(id, v => { m[k] = v; sv() }, 'input')
+  bind('mlim', v => { m.dailyLimit = Math.max(0, +v || 0); sv() }, 'input')
+  bind('mgr', v => { m.groups = v; sv() }); bind('mauto', v => { m.autoSticker = v; sv() }); bind('mpng', v => { m.bgPng = v; sv() })
+  bind('mik', v => { if (v.trim()) { m.imageKey = v.trim(); sv() } }, 'input'); bind('mrb', v => { if (v.trim()) { m.removeBgKey = v.trim(); sv() } }, 'input')
+  bind('mvo', v => { m.voice = v; sv() })
+
+  // laboratorio
+  const prev = () => { $('#lprev').innerHTML = labFile ? (labFile.data.startsWith('data:image') ? `<img src="${labFile.data}" style="max-height:160px;border-radius:12px;margin-top:10px">` : `<div class="mut" style="margin-top:8px">📎 ${esc(labFile.name)}</div>`) : '' }
+  prev(); if (labFile) $('#lfn').textContent = labFile.name
+  $('#lf').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { labFile = { name: f.name, data: await fileData(f) }; $('#lfn').textContent = f.name; prev() } catch (x) { toast(x.message) } }
+  document.querySelectorAll('[data-lab]').forEach(b => b.onclick = () => { $('#lc').value = b.dataset.lab; if (b.dataset.need && !labFile) { toast('Escolha uma foto primeiro 📎'); $('#lf').click() } else $('#lrun').click() })
+  const out = $('#lout')
+  $('#lrun').onclick = async () => {
+    const t = $('#lc').value.trim(); if (!t) return
+    const me = document.createElement('div'); me.className = 'msg me'; me.innerHTML = (labFile?.data.startsWith('data:image') ? `<img src="${labFile.data}" style="max-width:140px;border-radius:8px;display:block;margin-bottom:4px">` : '') + esc(t); out.prepend(me)
+    const wait = document.createElement('div'); wait.className = 'msg mut'; wait.textContent = '⏳ Processando…'; out.prepend(wait)
+    await flush()
+    try {
+      const r = await api('/api/media-test', { text: t, file: labFile?.data, fileName: labFile?.name })
+      wait.remove(); for (const x of r.replies.slice().reverse()) { const d = document.createElement('div'); d.innerHTML = replyHtml(x); out.prepend(d.firstElementChild) }
+    } catch (e) { wait.textContent = '❌ ' + e.message }
+  }
+  bind('lc', () => {}, 'input'); $('#lc').onkeydown = e => { if (e.key === 'Enter') $('#lrun').click() }
+
+  // catalogo
+  try { catalog = catalog || await api('/api/commands') } catch (e) { $('#cat').textContent = e.message; return }
+  bind('cpmenu', () => { navigator.clipboard.writeText(catalog.menu); toast('Menu copiado ✅') }, 'click')
+  const cats = {}; for (const c of catalog.commands) (cats[c.cat] ||= []).push(c)
+  $('#cat').innerHTML = Object.entries(cats).map(([k, list]) => `<div class="card"><b>${esc(k)}</b>${list.map(c => `<div class="cmdrow"><div class="row"><code>/${esc(c.name)}</code>${c.ai ? '<span class="tagai">IA</span>' : ''}${c.admin ? '<span class="tagai">admin</span>' : ''}</div>
+    <div>${esc(c.desc)}</div><div class="mut">Ex: ${esc(c.example)}</div>${c.aliases.length ? `<div class="mut" style="font-size:12px">Também: ${c.aliases.map(a => '/' + esc(a)).join(' ')}</div>` : ''}</div>`).join('')}</div>`).join('')
+}

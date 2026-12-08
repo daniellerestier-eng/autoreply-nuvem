@@ -7,11 +7,13 @@ import { BotDb } from './store.js'
 import { Config } from './config.js'
 import { Ai } from './ai.js'
 import { Engine } from './engine.js'
-import { WhatsApp } from './wa.js'
+import { Lines } from './lines.js'
+import { Commands } from './commands.js'
+import { Studio } from './media/studio.js'
 import { startHttp } from './server.js'
-import { openKv, authBackend } from './kv.js'
+import { openKv } from './kv.js'
 
-const VERSION = '1.3.3'
+const VERSION = '2.0.0'
 const DATA = path.resolve(process.env.DATA_DIR || './data')
 fs.mkdirSync(DATA, { recursive: true })
 const log = makeLog()
@@ -30,30 +32,37 @@ if (token && !process.env.TOKEN) log.info('Painel protegido por senha. Esqueceu?
 const db = new BotDb(DATA, kv && { client: kv, key: 'arn:db', raw: await kv.get('arn:db') })
 const cfg = new Config(DATA, kv && { client: kv, key: 'arn:config', raw: await kv.get('arn:config') })
 const ai = new Ai(() => cfg.data, db, log)
-const wa = new WhatsApp({ dir: DATA, db, log, getSettings: () => cfg.data.settings, auth: authBackend(kv, DATA) })
+const studio = new Studio(() => cfg.data, log)
+let lines, commands
 
-// Transporte: mensagens de teste ficam no simulador; o resto vai para o WhatsApp.
+// Transporte: mensagens de teste ficam no simulador; o resto vai pelo numero certo do WhatsApp.
 const testOut = new Map()
 const transport = {
-  send: async (chatKey, text) => { const t = testOut.get(chatKey); if (chatKey.startsWith('test:')) { t?.push({ type: 'text', text }); return true } return wa.send(chatKey, text) },
+  send: async (chatKey, text) => { const t = testOut.get(chatKey); if (chatKey.startsWith('test:')) { t?.push({ type: 'text', text }); return true } return lines.route(chatKey).send(chatKey, text) },
   sendPoll: async (chatKey, title, options, multi, meta) => {
     if (chatKey.startsWith('test:')) { testOut.get(chatKey)?.push({ type: 'poll', title, options, multi }); return true }
-    return wa.sendPoll(chatKey, title, options, multi, meta)
+    return lines.route(chatKey).sendPoll(chatKey, title, options, multi, meta)
   }
 }
 const engine = new Engine({ cfg, db, ai, log, transport })
 engine.testOut = testOut
+engine.lineEnabled = id => lines.enabled(id)
+commands = new Commands({ cfg, db, studio, ai, engine, log })
 
-wa.onMessage = async m => {
-  if (m.isGroup) return
-  log.info(`📩 ${m.name || m.chatKey}: ${m.text.slice(0, 80)}`)
-  await engine.handle(m)
-}
-wa.onVote = (chatKey, info, selected) => engine.handleVote(chatKey, info, selected)
-wa.transcribe = (buf, mime) => ai.isConfigured() ? ai.transcribe(buf, mime) : null
+lines = new Lines({ kv, dir: DATA, db, cfg, log, wire: wa => {
+  wa.onMessage = async m => {
+    if (m.isGroup) return
+    log.info(`📩 ${wa.lineId !== 'main' ? '[' + (lines.defs().find(d => d.id === wa.lineId)?.name || wa.lineId) + '] ' : ''}${m.name || m.chatKey}: ${m.text.slice(0, 80)}`)
+    await engine.handle(m)
+  }
+  wa.onVote = (chatKey, info, selected) => engine.handleVote(chatKey, info, selected)
+  wa.onCommand = ctx => commands.handle(ctx, !!cfg.data.botEnabled && lines.enabled(wa.lineId))
+  wa.transcribe = (buf, mime) => ai.isConfigured() ? ai.transcribe(buf, mime) : null
+} })
+lines.startAll()
+const wa = lines.main()
 
-startHttp({ port: +(process.env.PORT || 80), getToken: () => token, claim: async () => { if (token) return null; const t = newToken(); await saveToken(t); log.info('Senha criada pelo app'); return t }, wa, cfg, db, engine, log, version: VERSION })
-wa.start().catch(e => { log.error('Falha ao iniciar WhatsApp: ' + e.message); process.exit(1) })
+startHttp({ port: +(process.env.PORT || 80), getToken: () => token, claim: async () => { if (token) return null; const t = newToken(); await saveToken(t); log.info('Senha criada pelo app'); return t }, wa, lines, cfg, db, engine, commands, studio, log, version: VERSION })
 
 // Render gratis dorme sem visitas: o proprio servidor se visita a cada 10 min.
 const PUBLIC = process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL

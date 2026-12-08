@@ -19,7 +19,7 @@ export async function openKv(log) {
 }
 
 /** Estado de login do WhatsApp no Redis (mesmo formato do useMultiFileAuthState). */
-export async function useKvAuthState(kv) {
+export async function useKvAuthState(kv, AUTH = 'arn:auth') {
   const read = async field => { const v = await kv.hGet(AUTH, field); return v ? JSON.parse(v, BufferJSON.reviver) : null }
   const creds = (await read('creds')) || initAuthCreds()
   return {
@@ -55,9 +55,10 @@ export async function useKvAuthState(kv) {
   }
 }
 
-export function authBackend(kv, dir) {
-  const folder = path.join(dir, 'auth')
+export function authBackend(kv, dir, line = 'main') {
+  const folder = path.join(dir, line === 'main' ? 'auth' : 'auth-' + line)
+  const hash = line === 'main' ? AUTH : AUTH + ':' + line
   return kv
-    ? { load: () => useKvAuthState(kv), clear: () => kv.del(AUTH) }
+    ? { load: () => useKvAuthState(kv, hash), clear: () => kv.del(hash) }
     : { load: () => useMultiFileAuthState(folder), clear: async () => fs.rmSync(folder, { recursive: true, force: true }) }
 }

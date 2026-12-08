@@ -6,6 +6,7 @@ const stripLine = k => String(k).replace(/^[a-z0-9]+~/, '')
 
 /** Uma resposta do robo como bolha (texto, figurinha, foto, video, audio, documento). */
 function replyHtml(x) {
+  if (x.type === 'soundsticker') return `<div class="stk snd" onclick="this.querySelector('audio').play()" title="Toque para ouvir"><img src="${x.data}" alt="figurinha com som"><span class="sndi">🔊</span><audio src="${x.audio}"></audio></div>`
   if (x.type === 'sticker') return `<div class="stk"><img src="${x.data}" alt="figurinha"></div>`
   if (x.type === 'image') return `<div class="msg media"><img src="${x.data}" alt="">${x.caption ? `<div>${esc(x.caption)}</div>` : ''}</div>`
   if (x.type === 'video') return `<div class="msg media"><video src="${x.data}" autoplay loop muted playsinline></video></div>`
@@ -79,7 +80,7 @@ function wireLines(rerender) {
 // ------------------------------------------------------------------ COMANDOS
 const LAB = [
   ['/fig', '🎨 Figurinha', 'img'], ['/fig bom dia', '💬 Figurinha com texto', 'img'], ['/redonda', '⭕ Redonda', 'img'], ['/semfundo', '✂️ Sem fundo', 'img'],
-  ['/figsom', '🔊 Figurinha com som', 'vid'], ['/attp sextou', '🌈 Texto animado'], ['/ttp bom dia', '🔤 Texto'], ['/emoji 😂', '😂 Emoji gigante'], ['/grave', '🐻 Voz grossa', 'aud'], ['/fino', '🐿️ Esquilo', 'aud'],
+  ['/figsom', '🔊 Figurinha com som', 'vid'], ['/fig inteira', '🖼️ Sem cortar', 'img'], ['/attp sextou', '🌈 Texto animado'], ['/ttp bom dia', '🔤 Texto'], ['/emoji 😂', '😂 Emoji gigante'], ['/grave', '🐻 Voz grossa', 'aud'], ['/fino', '🐿️ Esquilo', 'aud'],
   ['/anime', '🌸 Anime', 'img'], ['/cartoon', '🖍️ Cartoon', 'img'], ['/3d', '🧸 3D', 'img'], ['/pixel', '👾 Pixel', 'img'], ['/aquarela', '🎨 Aquarela', 'img'], ['/hq', '💥 Quadrinhos', 'img'],
   ['/editar coloque óculos escuros', '✨ Editar', 'img'], ['/resumo', '📄 Ler documento', 'doc'],
   ['/criar um golden retriever astronauta na lua', '🖼️ Criar imagem'], ['/meme quando o cliente responde rápido', '😂 Meme'], ['/figia um pug de óculos fazendo joinha', '🤖 Figurinha por IA'],

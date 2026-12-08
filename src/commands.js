@@ -13,11 +13,14 @@ let chain = Promise.resolve()
 const heavy = fn => { const p = chain.then(fn, fn); chain = p.catch(() => {}); return p }
 
 function splitText(args) {
-  let a = args.trim(), round = false
-  if (/^(redond[ao]|circulo|-r)\b/i.test(a)) { round = true; a = a.replace(/^\S+\s*/, '') }
-  if (!a) return { round }
+  let a = args.trim(), round = false, full = false
+  for (let i = 0; i < 2; i++) {
+    if (/^(redond[ao]|circulo|-r)(?=\s|$)/i.test(a)) { round = true; a = a.replace(/^\S+\s*/, '') }
+    if (/^(inteir[ao]|completa|full|-i|semcortar)(?=\s|$)/i.test(a)) { full = true; a = a.replace(/^\S+\s*/, '') }
+  }
+  if (!a) return { round, full }
   const [x, y] = a.split('|').map(s => s.trim())
-  return y !== undefined ? { round, top: x, bottom: y } : { round, bottom: x }
+  return y !== undefined ? { round, full, top: x, bottom: y } : { round, full, bottom: x }
 }
 
 export class Commands {
@@ -83,6 +86,7 @@ export class Commands {
     return true
   }
 
+  split(a) { return splitText(a) }
   pack(ctx) { return { pack: this.m.pack || 'AutoReply', author: this.m.author || ctx.name || '' } }
   /** Midia da mensagem ou da mensagem respondida. */
   async need(ctx, kinds, how) {
@@ -99,11 +103,11 @@ export class Commands {
     const HOWIMG = 'Mande uma *foto* com a legenda do comando, ou *responda* uma foto com ele.'
 
     // ---------------------------------------------------------------- figurinhas
-    add(['figurinha', 'fig', 'f', 's', 'sticker', 'stk'], 'Figurinhas', 'Foto, vídeo ou GIF vira figurinha. Texto opcional (em cima | embaixo).', '/fig  ·  /fig bom dia  ·  /fig quando chega | sexta-feira', async (ctx, a) => {
+    add(['figurinha', 'fig', 'f', 's', 'sticker', 'stk'], 'Figurinhas', 'Foto, vídeo ou GIF vira figurinha quadrada em alta qualidade. Texto opcional (em cima | embaixo). Use "inteira" para não cortar.', '/fig  ·  /fig bom dia  ·  /fig quando chega | sexta-feira  ·  /fig inteira', async (ctx, a) => {
       const x = await this.need(ctx, ['image', 'video', 'gif', 'sticker'], 'Mande uma *foto, vídeo ou GIF* com a legenda */fig*, ou responda um deles com */fig*.')
       const o = { ...splitText(a), ...this.pack(ctx) }
       const out = x.kind === 'image' ? await imageSticker(x.buf, o)
-        : x.kind === 'sticker' ? (x.animated ? await videoSticker((await stickerToMedia(x.buf)).buf, 'mp4', o) : await imageSticker(x.buf, o))
+        : x.kind === 'sticker' ? (x.animated ? await videoSticker((await stickerToMedia(x.buf)).buf, 'mp4', { ...o, full: true }) : await imageSticker(x.buf, { ...o, full: true }))
         : await videoSticker(x.buf, x.kind === 'gif' ? 'mp4' : 'mp4', o)
       await ctx.reply.sticker(out)
     }, { heavy: true })
@@ -272,7 +276,7 @@ export class Commands {
     let s = `✨ *${this.m.menuTitle || 'Menu de comandos'}* ✨\n`
     for (const [k, list] of Object.entries(cats)) s += `\n${icon[k] || '•'} *${k.toUpperCase()}*\n` + list.map(c => `▸ */${c.names[0]}* – ${c.desc.split('.')[0]}`).join('\n') + '\n'
     s += `\n🖌️ Estilos rápidos: ${['anime', 'cartoon', 'pintura', 'aquarela', '3d', 'pixel', 'hq', 'lapis', 'neon', 'lego'].map(x => '/' + x).join(' ')}`
-    s += '\n\n💡 Mande uma foto com a legenda */fig* para ver a mágica!\n🔊 Vídeo com */figsom* = figurinha + som!'
+    s += '\n\n💡 Mande uma foto com a legenda */fig* para ver a mágica!\n🔊 Vídeo com */figsom* = figurinha que TOCA SOM!'
     return s
   }
   /** Lista para o painel. */

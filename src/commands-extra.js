@@ -43,6 +43,9 @@ async function textFrame(text, color, scale = 1) {
     .composite([{ input: img, left: Math.round((S - mm.width) / 2), top: Math.round((S - mm.height) / 2) }]).png().toBuffer()
 }
 
+/** Duracao de um Ogg (granule da ultima pagina / 48 kHz). */
+function oggSeconds(b) { const i = b.lastIndexOf('OggS'); return i < 0 ? 0 : Number(b.readBigUInt64LE(i + 6)) / 48000 }
+
 /** Emoji -> codigo do Noto ("1f602", "1f469_200d_1f4bb"). */
 const emojiCode = e => [...e].map(c => c.codePointAt(0).toString(16)).filter(c => c !== 'fe0f').join('_')
 
@@ -65,14 +68,16 @@ export function addExtra(add, c) {
   const HOWAUD = '*Responda um áudio ou vídeo* com o comando.'
 
   // ---------------------------------------------------------------- figurinhas
-  add(['figurinhasom', 'figsom', 'stickersom', 'fsom', 'somfig'], 'Figurinhas', 'Vídeo vira figurinha animada + o som dele em áudio logo embaixo.', '/figsom  ·  /figsom kkkk | quando o pix cai', async (ctx, a) => {
+  add(['figurinhasom', 'figsom', 'stickersom', 'fsom', 'somfig'], 'Figurinhas', 'Vídeo vira figurinha animada COM SOM: toque no 🔊 da figurinha e ela toca (recurso novo do WhatsApp).', '/figsom  ·  /figsom kkkk | quando o pix cai  ·  /figsom inteira', async (ctx, a) => {
     const x = await c.need(ctx, ['video', 'gif'], HOWVID)
-    const [x0, x1] = a.split('|').map(s => s.trim())
-    const o = { ...pack(ctx), ...(x1 !== undefined ? { top: x0, bottom: x1 } : a ? { bottom: a } : {}) }
-    await ctx.reply.sticker(await videoSticker(x.buf, 'mp4', o))
-    let voice = null
-    try { voice = await toVoice(x.buf, 'mp4', 'loudnorm=I=-16', 10) } catch {}
-    if (voice?.length > 800) await ctx.reply.audio(voice); else await ctx.reply.text('🔇 Esse vídeo não tem som — mandei só a figurinha.')
+    const o = { ...c.split(a), ...pack(ctx) }
+    let ogg = null
+    try { ogg = await toVoice(x.buf, 'mp4', 'loudnorm=I=-16:TP=-1.5', 10) } catch {}
+    const secs = ogg ? oggSeconds(ogg) : 0
+    if (!ogg || secs < 0.3) { await ctx.reply.sticker(await videoSticker(x.buf, 'mp4', o)); return ctx.reply.text('🔇 Esse vídeo não tem som — mandei a figurinha normal.') }
+    const webp = await videoSticker(x.buf, 'mp4', { ...o, maxBytes: 990_000, maxSec: Math.ceil(secs) })
+    if (ctx.reply.soundSticker) return ctx.reply.soundSticker(webp, ogg, secs)
+    await ctx.reply.sticker(webp); await ctx.reply.audio(ogg)
   }, { heavy: true })
   add(['ttp', 'figtexto', 'textofig'], 'Figurinhas', 'Escreve seu texto numa figurinha.', '/ttp bom dia grupo', async (ctx, a) => {
     if (!a) throw E('Mande o texto. Ex: */ttp bom dia grupo*')

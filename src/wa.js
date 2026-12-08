@@ -4,6 +4,7 @@ import crypto from 'node:crypto'
 import path from 'node:path'
 import pino from 'pino'
 import QRCode from 'qrcode'
+import { sendSoundSticker } from './media/soundsticker.js'
 import makeWASocket, {
   Browsers, DisconnectReason, makeCacheableSignalKeyStore, fetchLatestBaileysVersion,
   isJidGroup, jidNormalizedUser, BufferJSON, downloadMediaMessage
@@ -110,7 +111,9 @@ export class WhatsApp {
   /** Tipo de midia sem texto: audio, imagem, video, figurinha... */
   mediaOf(msg) {
     const m = msg.message || {}
-    const inner = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m
+    let inner = m.ephemeralMessage?.message || m.viewOnceMessage?.message || m.viewOnceMessageV2?.message || m
+    inner = inner.audioStickerMessage?.message || inner
+    if (inner.stickerMessage) return { kind: 'sticker', label: '😀 [figurinha]', animated: !!inner.stickerMessage.isAnimated, sound: !!inner.stickerMessage.audioMessage }
     if (inner.audioMessage) return { kind: 'audio', label: '🎤 [áudio]', mime: inner.audioMessage.mimetype || 'audio/ogg' }
     if (inner.imageMessage) return { kind: 'image', label: '📷 [foto]', mime: inner.imageMessage.mimetype }
     if (inner.videoMessage) return { kind: inner.videoMessage.gifPlayback ? 'gif' : 'video', label: '🎥 [vídeo]', mime: inner.videoMessage.mimetype, seconds: inner.videoMessage.seconds }
@@ -129,6 +132,7 @@ export class WhatsApp {
   jid(chatKey) { return this.prefix && chatKey.startsWith(this.prefix) ? chatKey.slice(this.prefix.length) : chatKey }
 
   dl(message, key) {
+    message = message.audioStickerMessage?.message || message.ephemeralMessage?.message?.audioStickerMessage?.message || message
     return downloadMediaMessage({ key, message }, 'buffer', {}, { logger: undefined, reuploadRequest: this.sock.updateMediaMessage })
   }
   /** Mensagem respondida (citada): tipo + como baixar. */
@@ -263,6 +267,11 @@ export class WhatsApp {
         text: t => out({ text: t }),
         mention: (t, ids) => out({ text: t, mentions: ids }),
         sticker: buf => out({ sticker: buf }),
+        soundSticker: async (webp, ogg, seconds) => {
+          if (this.state !== 'open') return false
+          try { const id = await sendSoundSticker(this.sock, jid, { webp, ogg, seconds, quoted: msg }); this.remember(id); return true }
+          catch (e) { this.log.warn('figurinha com som falhou, mandando separado: ' + e.message); await out({ sticker: webp }); return out({ audio: ogg, mimetype: 'audio/ogg; codecs=opus', ptt: true }) }
+        },
         image: (buf, caption = '') => out({ image: buf, caption }),
         video: (buf, caption = '', gif = false) => out({ video: buf, caption, gifPlayback: gif }),
         audio: buf => out({ audio: buf, mimetype: 'audio/ogg; codecs=opus', ptt: true }),

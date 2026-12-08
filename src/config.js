@@ -38,7 +38,8 @@ export const DEFAULTS = {
   media: {
     enabled: true, who: 'all', allowList: '', admins: '', groups: true, autoSticker: false,
     pack: 'AutoReply', author: '', menuTitle: 'Menu de comandos', dailyLimit: 15,
-    imageProvider: 'gemini', imageKey: '', imageModel: '', removeBgKey: '', voice: '', bgPng: false
+    imageProvider: 'gemini', imageKey: '', imageModel: '', removeBgKey: '', voice: '', bgPng: false,
+    ownerCommands: true, ownerDelete: false, freeTranscribe: true, hfToken: ''
   },
   lines: []
 }
@@ -67,9 +68,9 @@ export class Config {
       if (!patch.ai.apiKey || patch.ai.apiKey === '•••') d.ai.apiKey = old
     }
     if (patch.media) {
-      const old = { imageKey: d.media.imageKey, removeBgKey: d.media.removeBgKey }
+      const old = { imageKey: d.media.imageKey, removeBgKey: d.media.removeBgKey, hfToken: d.media.hfToken }
       d.media = { ...d.media, ...patch.media }
-      for (const k of ['imageKey', 'removeBgKey']) {
+      for (const k of ['imageKey', 'removeBgKey', 'hfToken']) {
         if (!patch.media[k] || String(patch.media[k]).startsWith('•')) d.media[k] = old[k] || ''
         if (patch.media[k + 'Clear']) { d.media[k] = ''; delete d.media[k + 'Clear'] }
       }
@@ -81,7 +82,7 @@ export class Config {
   publicView() {
     const d = structuredClone(this.s.data)
     d.ai.apiKey = d.ai.apiKey ? '•••' : ''
-    for (const k of ['imageKey', 'removeBgKey']) d.media[k] = d.media[k] ? '•••' : ''
+    for (const k of ['imageKey', 'removeBgKey', 'hfToken']) d.media[k] = d.media[k] ? '•••' : ''
     return d
   }
 }

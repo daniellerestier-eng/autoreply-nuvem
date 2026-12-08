@@ -89,7 +89,12 @@ async function cmd() {
   const m = C.media || (C.media = {})
   V().innerHTML = `<h1>⚡ Comandos e figurinhas</h1><p class="sub">Seus clientes mandam <b>/fig</b> com uma foto e recebem figurinha na hora. Tem IA de imagem, voz, leitura de PDF e muito mais.</p>
   <div class="card hero">${sw('men', '<b>Comandos ligados</b>', m.enabled !== false)}
-    <div class="mut">${S.mediaReady ? '✅ IA de imagem e voz pronta' : '⚠️ IA de imagem/voz sem chave: figurinhas, clima, CEP e QR já funcionam. Coloque a chave abaixo para liberar /anime, /semfundo, /criar, /falar…'}</div></div>
+    <div class="mut">✅ <b>IA grátis já incluída, sem chave:</b> criar imagem (FLUX), foto em anime/editar (FLUX Kontext), tirar fundo (BiRefNet), voz (Microsoft neural), áudio em texto (Whisper) e resumo/tradução.</div></div>
+
+  <h2>📲 Comandos que VOCÊ digita</h2><div class="card">
+   ${sw('mown', 'Funciona em <b>qualquer conversa</b>: você manda <b>/fig</b> no chat com um amigo (ou num grupo) e a figurinha aparece ali mesmo', m.ownerCommands !== false)}
+   ${sw('mdel', 'Apagar a minha mensagem do comando depois (fica só o resultado)', !!m.ownerDelete)}
+   <p class="mut" style="margin:6px 0 0">Ex.: no chat com seu amigo, responda a foto dele com <b>/semfundo</b> ou mande <b>/criar um gato DJ</b>. Funciona no número conectado ao servidor.</p></div>
 
   <h2>🧪 Laboratório: teste aqui</h2>
   <div class="card"><div class="row"><label class="btn sec" style="flex:1"><input type="file" id="lf" accept="image/*,video/*,application/pdf,text/plain" hidden>📎 <span id="lfn">Escolher foto, vídeo ou PDF</span></label></div>
@@ -112,12 +117,14 @@ async function cmd() {
    ${sw('mpng', 'No /semfundo mandar também o PNG transparente', !!m.bgPng)}
    <label class="f">Título do /menu</label><input id="mmt" value="${esc(m.menuTitle)}"></div>
 
-  <h2>IA de imagem e voz</h2><div class="card">
-   <p class="mut">Deixe a chave em branco para usar a mesma da aba IA (precisa ser Gemini ou ChatGPT).</p>
+  <h2>Chaves (opcional)</h2><div class="card">
+   <p class="mut">Nada aqui é obrigatório: as IAs grátis já funcionam. Uma chave entra como reserva quando a grátis estiver lotada (ou como principal, se você colocar uma chave só de imagem).</p>
+   <label class="f">Token grátis do Hugging Face (aumenta a cota diária grátis)</label><input id="mhf" type="password" placeholder="${m.hfToken ? '•••••• (salvo)' : 'huggingface.co → Settings → Access Tokens (hf_…)'}">
    <div class="chips">${[['gemini', 'Gemini (Nano Banana)'], ['openai', 'ChatGPT (GPT Image)']].map(([k, l]) => `<button class="chip ${(m.imageProvider || 'gemini') === k ? 'on' : ''}" data-ip="${k}">${l}</button>`).join('')}</div>
    <label class="f">Chave só para imagem/voz (opcional)</label><input id="mik" type="password" placeholder="${m.imageKey ? '•••••• (salva)' : 'vazio = usa a chave da aba IA'}">
    <label class="f">Chave remove.bg (opcional, recorte perfeito no /semfundo)</label><input id="mrb" type="password" placeholder="${m.removeBgKey ? '•••••• (salva)' : 'remove.bg → API key (50 grátis/mês)'}">
-   <label class="f">Voz do /falar</label><select id="mvo">${((m.imageProvider || C.ai.provider) === 'openai' ? ['nova', 'alloy', 'shimmer', 'coral', 'echo', 'onyx', 'sage'] : ['Kore', 'Aoede', 'Leda', 'Zephyr', 'Puck', 'Charon', 'Fenrir', 'Orus']).map(v => `<option ${m.voice === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+   <label class="f">Voz do /falar</label><select id="mvo">${[['francisca', 'Francisca (feminina, grátis)'], ['thalita', 'Thalita (feminina, grátis)'], ['antonio', 'Antônio (masculina, grátis)'], ...(m.imageKey ? ((m.imageProvider || 'gemini') === 'openai' ? ['nova', 'coral', 'shimmer', 'onyx'] : ['Kore', 'Aoede', 'Puck', 'Charon']).map(v => [v, v + ' (chave)']) : [])].map(([v, l]) => `<option value="${v}" ${(m.voice || 'francisca') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+   ${sw('mft', 'Áudio do cliente inicia a conversa mesmo sem chave (transcrição grátis)', m.freeTranscribe !== false)}</div>
 
   <h2>Todos os comandos</h2><div class="row"><button class="btn sec" id="cpmenu">📋 Copiar o /menu para divulgar</button></div><div id="cat" style="margin-top:12px">Carregando…</div>`
 
@@ -130,6 +137,8 @@ async function cmd() {
   bind('mgr', v => { m.groups = v; sv() }); bind('mauto', v => { m.autoSticker = v; sv() }); bind('mpng', v => { m.bgPng = v; sv() })
   bind('mik', v => { if (v.trim()) { m.imageKey = v.trim(); sv() } }, 'input'); bind('mrb', v => { if (v.trim()) { m.removeBgKey = v.trim(); sv() } }, 'input')
   bind('mvo', v => { m.voice = v; sv() })
+  bind('mown', v => { m.ownerCommands = v; sv() }); bind('mdel', v => { m.ownerDelete = v; sv() }); bind('mft', v => { m.freeTranscribe = v; sv() })
+  bind('mhf', v => { if (v.trim()) { m.hfToken = v.trim(); sv() } }, 'input')
 
   // laboratorio
   const prev = () => { $('#lprev').innerHTML = labFile ? (labFile.data.startsWith('data:image') ? `<img src="${labFile.data}" style="max-height:160px;border-radius:12px;margin-top:10px">` : `<div class="mut" style="margin-top:8px">📎 ${esc(labFile.name)}</div>`) : '' }

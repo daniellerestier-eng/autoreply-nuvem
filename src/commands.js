@@ -47,6 +47,7 @@ export class Commands {
     try {
       await (cmd.heavy ? heavy(() => cmd.run(ctx, args.trim())) : cmd.run(ctx, args.trim()))
       ctx.react('✅')
+      if (ctx.owner && m.ownerDelete) ctx.deleteOriginal?.()
     } catch (e) {
       ctx.react('❌')
       this.log.warn(`/${cmd.names[0]} falhou: ${e.message}`)
@@ -56,6 +57,7 @@ export class Commands {
   }
 
   isAdmin(ctx) {
+    if (ctx.owner) return (ctx.isAdmin = true) // o proprio dono digitou o comando
     const admins = String(this.m.admins || '').replace(/[^\d,]/g, '').split(',').filter(a => a.length >= 8)
     return (ctx.isAdmin = admins.some(a => ctx.phone && (ctx.phone.endsWith(a) || a.endsWith(ctx.phone))))
   }
@@ -157,16 +159,14 @@ export class Commands {
     }, { heavy: true, ai: true })
     add(['figia', 'figcriar', 'stickerai'], 'IA de imagem', 'A IA desenha uma figurinha do zero.', '/figia um pug de óculos escuros fazendo joinha', async (ctx, a) => {
       if (!a) throw Object.assign(new Error(), { userMsg: 'Descreva a figurinha. Ex: */figia um pug de óculos fazendo joinha*' })
-      const img = await this.studio.generate(`A die-cut sticker of ${a}, cute vector illustration, thick white outline, centered, on a flat solid pure green #00FF00 background, no text.`)
-      const { chromaKey } = await import('./media/sticker.js')
-      await ctx.reply.sticker(await imageSticker(await chromaKey(img), { ...this.pack(ctx), trim: true }))
+      const img = await this.studio.generate(`A die-cut sticker of ${a}, cute vector illustration, thick white outline, centered, on a plain white background, no text.`)
+      await ctx.reply.sticker(await imageSticker(await this.studio.removeBg(img), { ...this.pack(ctx), trim: true }))
     }, { heavy: true, ai: true })
 
     // ---------------------------------------------------------------- áudio e documentos
     add(['texto', 'transcrever', 'tt', 'escrever', 'legenda'], 'Áudio e documentos', 'Áudio vira texto.', 'responda um áudio com /texto', async ctx => {
       const x = await this.need(ctx, ['audio'], '*Responda um áudio* com /texto.')
-      if (!this.ai.c.ai.apiKey) throw Object.assign(new Error(), { userMsg: 'Ligue a IA (aba IA) para transcrever áudio.' })
-      const t = await this.ai.transcribe(x.buf, x.mime || 'audio/ogg')
+      const t = await this.studio.transcribe(this.ai, x.buf, x.mime || 'audio/ogg')
       await ctx.reply.text(t ? `📝 *Transcrição:*\n\n${t}` : 'Não entendi o áudio 😕')
     }, { heavy: true, ai: true })
     add(['resumo', 'ler', 'pdf', 'resumir', 'doc'], 'Áudio e documentos', 'Lê PDF, print, foto de documento ou texto e resume. Pode fazer uma pergunta.', '/resumo  ·  /ler qual o valor total?', async (ctx, a) => {
@@ -185,13 +185,12 @@ export class Commands {
       await ctx.reply.audio(await this.studio.speak(t))
     }, { heavy: true, ai: true })
     add(['traduzir', 'tradutor', 'traduz', 'translate'], 'Áudio e documentos', 'Traduz um texto (padrão: inglês ⇄ português).', '/traduzir espanhol bom dia  ·  responda uma mensagem com /traduzir', async (ctx, a) => {
-      if (!this.ai.c.ai.apiKey) throw Object.assign(new Error(), { userMsg: 'Ligue a IA (aba IA) para traduzir.' })
       const langs = { ingles: 'inglês', english: 'inglês', espanhol: 'espanhol', frances: 'francês', italiano: 'italiano', alemao: 'alemão', japones: 'japonês', portugues: 'português' }
       const first = norm(a.split(/\s+/)[0] || '')
       const lang = langs[first]; const body = lang ? a.replace(/^\S+\s*/, '') : a
       const t = body || (ctx.quoted?.kind === 'text' ? ctx.quoted.text : '')
       if (!t) throw Object.assign(new Error(), { userMsg: 'Mande o texto. Ex: */traduzir inglês obrigado pela preferência*' })
-      const r = await this.ai.ask(`Você é um tradutor. ${lang ? 'Traduza para ' + lang : 'Se o texto estiver em português traduza para inglês; senão, traduza para português do Brasil'}. Responda SÓ com a tradução.`, t)
+      const r = await this.studio.text(this.ai, `Você é um tradutor. ${lang ? 'Traduza para ' + lang : 'Se o texto estiver em português traduza para inglês; senão, traduza para português do Brasil'}. Responda SÓ com a tradução.`, t)
       await ctx.reply.text('🌎 ' + (r || 'Não consegui traduzir.'))
     }, { ai: true })
 

@@ -13,7 +13,7 @@ import { Studio } from './media/studio.js'
 import { startHttp } from './server.js'
 import { openKv } from './kv.js'
 
-const VERSION = '2.0.0'
+const VERSION = '2.1.0'
 const DATA = path.resolve(process.env.DATA_DIR || './data')
 fs.mkdirSync(DATA, { recursive: true })
 const log = makeLog()
@@ -57,7 +57,7 @@ lines = new Lines({ kv, dir: DATA, db, cfg, log, wire: wa => {
   }
   wa.onVote = (chatKey, info, selected) => engine.handleVote(chatKey, info, selected)
   wa.onCommand = ctx => commands.handle(ctx, !!cfg.data.botEnabled && lines.enabled(wa.lineId))
-  wa.transcribe = (buf, mime) => ai.isConfigured() ? ai.transcribe(buf, mime) : null
+  wa.transcribe = (buf, mime) => ai.isConfigured() || cfg.data.media?.freeTranscribe !== false ? studio.transcribe(ai, buf, mime) : null
 } })
 lines.startAll()
 const wa = lines.main()

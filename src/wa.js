@@ -42,7 +42,13 @@ export class WhatsApp {
     this.sock = sock
     sock.ev.on('creds.update', saveCreds)
     sock.ev.on('connection.update', u => this.onConnection(u))
-    sock.ev.on('messages.upsert', ({ messages, type }) => { if (type === 'notify') for (const m of messages) this.onUpsert(m).catch(e => this.log.error('msg: ' + e.message)) })
+    sock.ev.on('messages.upsert', ({ messages, type }) => {
+      for (const m of messages) {
+        // 'append' = mensagem que VOCE mandou de outro aparelho (celular): so as recentes, para comandos do dono
+        if (type !== 'notify' && !(type === 'append' && m.key?.fromMe && Date.now() / 1000 - Number(m.messageTimestamp || 0) < 120)) continue
+        this.onUpsert(m).catch(e => this.log.error('msg: ' + e.message))
+      }
+    })
     sock.ev.on('messages.update', ups => { for (const u of ups) if (u.update?.pollUpdates) this.onPollUpdate(u).catch(e => this.log.error('voto: ' + e.message)) })
   }
 
@@ -147,21 +153,11 @@ export class WhatsApp {
     if (msg.message.protocolMessage || msg.message.reactionMessage || msg.message.pollUpdateMessage) return
     const group = isJidGroup(jid)
     const media = this.getMedia()
+    if (msg.key.fromMe) return this.onOwnMessage(msg, jid, group, media)
     const groupCmdOnly = group && this.getSettings().ignoreGroups !== false
     if (groupCmdOnly && !media.groups) return
     const chatKey = this.chatKeyOf(msg.key)
     const text = this.textOf(msg)
-    if (msg.key.fromMe) {
-      if (this.botSent.has(msg.key.id)) return
-      // Voce respondeu pelo celular: o robo fica quieto nessa conversa por um tempo.
-      const st = this.getSettings()
-      if (st.ownerTakeover === true && text && !group) {
-        this.db.touchContact(chatKey, '', '')
-        this.db.setPaused(chatKey, Date.now() + (st.ownerPauseMinutes || 60) * 60_000)
-        this.log.info(`Você respondeu ${chatKey} pelo celular - robô pausado ${st.ownerPauseMinutes || 60} min`)
-      }
-      return
-    }
     // ---- comandos (/figurinha, /menu...) antes do funil
     const md = this.mediaOf(msg)
     const realJid = this.jid(chatKey)
@@ -224,6 +220,28 @@ export class WhatsApp {
     if (this.botSent.size > 2000) this.botSent.delete(this.botSent.keys().next().value)
     this.db.bumpDaily('sent'); this.db.save()
   }
+  /** Mensagem que VOCE (dono do numero) mandou: comando em qualquer conversa, ou pausa do robo. */
+  async onOwnMessage(msg, jid, group, media) {
+    if (this.botSent.has(msg.key.id) || this.seenOwn?.has(msg.key.id)) return
+    ;(this.seenOwn ||= new Set()).add(msg.key.id); if (this.seenOwn.size > 500) this.seenOwn.clear()
+    const chatKey = this.chatKeyOf(msg.key)
+    const text = this.textOf(msg)
+    // Comando do dono: funciona em QUALQUER conversa (amigo, grupo, você mesmo) e a resposta aparece ali.
+    if (media.enabled !== false && media.ownerCommands !== false && /^[/!.#]\s*[a-z0-9]/i.test(text.trim())) {
+      const md = this.mediaOf(msg)
+      const ctx = this.cmdCtx(msg, { chatKey, jid, text, md, phone: (this.me?.id || '').split('@')[0], group })
+      ctx.owner = true; ctx.isAdmin = true; ctx.inFlow = false; ctx.name = this.me?.name || ctx.name
+      if (await this.onCommand(ctx)) return
+    }
+    // Voce respondeu pelo celular: o robo fica quieto nessa conversa por um tempo.
+    const st = this.getSettings()
+    if (st.ownerTakeover === true && text && !group) {
+      this.db.touchContact(chatKey, '', '')
+      this.db.setPaused(chatKey, Date.now() + (st.ownerPauseMinutes || 60) * 60_000)
+      this.log.info(`Você respondeu ${chatKey} pelo celular - robô pausado ${st.ownerPauseMinutes || 60} min`)
+    }
+  }
+
   /** Contexto de um comando: dados da mensagem + como responder. */
   cmdCtx(msg, { chatKey, jid, text, md, phone, group }) {
     const out = async (content, opts = {}) => {
@@ -238,6 +256,7 @@ export class WhatsApp {
       media: md ? { ...md, download: () => this.dl(msg.message, msg.key) } : null,
       quoted: this.quotedOf(msg, jid),
       react: emoji => this.sock.sendMessage(jid, { react: { text: emoji, key: msg.key } }).catch(() => {}),
+      deleteOriginal: () => this.sock.sendMessage(jid, { delete: msg.key }).catch(() => {}),
       sendTo: (to, t) => this.send(to, t),
       reply: {
         text: t => out({ text: t }),

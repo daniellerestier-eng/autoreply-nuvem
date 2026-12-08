@@ -3,6 +3,7 @@
 import sharp from 'sharp'
 import { chromaKey } from './sticker.js'
 import { ffmpeg } from './ffmpeg.js'
+import { Free, VOICES } from './free.js'
 
 const G = 'https://generativelanguage.googleapis.com/v1beta/models/'
 const b64 = buf => Buffer.from(buf).toString('base64')
@@ -34,7 +35,15 @@ export const STYLES = {
 }
 
 export class Studio {
-  constructor(getCfg, log) { this.getCfg = getCfg; this.log = log }
+  constructor(getCfg, log) { this.getCfg = getCfg; this.log = log; this.free = new Free(() => this.m.hfToken || '', log) }
+  /** Gratis primeiro; se falhar (ou se o dono colocou chave so de imagem), usa a chave paga. */
+  async chain(freeFn, keyFn) {
+    const c = this.cred(), keyFirst = !!this.m.imageKey && c
+    const order = keyFirst ? [keyFn, freeFn] : [freeFn, c ? keyFn : null]
+    let err
+    for (const fn of order.filter(Boolean)) { try { return await fn() } catch (e) { err = e; this.log?.warn('IA: ' + e.message) } }
+    throw err
+  }
   get m() { return this.getCfg().media || {} }
   get ai() { return this.getCfg().ai || {} }
   /** Qual provedor/chave usar para imagem e voz. */
@@ -44,7 +53,8 @@ export class Studio {
     if (a.apiKey && (a.provider === 'gemini' || a.provider === 'openai')) return { p: a.provider, key: a.apiKey }
     return null
   }
-  ready() { return !!this.cred() }
+  ready() { return true } // as gratis ja vem prontas
+  hasKey() { return !!this.cred() }
   need() { const c = this.cred(); if (!c) throw new Error('Para usar a IA de imagem/voz, coloque uma chave do Gemini ou ChatGPT em Comandos.'); return c }
 
   // ------------------------------------------------------------------ imagem
@@ -71,16 +81,18 @@ export class Studio {
   }
   /** Gera imagem a partir de texto. */
   async generate(prompt) {
-    const c = this.need()
-    if (c.p === 'openai') return this.openaiImage(c.key, prompt)
-    return this.geminiImage(c.key, [{ text: 'Generate an image: ' + prompt }])
+    return this.chain(() => this.free.generate(prompt), () => {
+      const c = this.need()
+      return c.p === 'openai' ? this.openaiImage(c.key, prompt) : this.geminiImage(c.key, [{ text: 'Generate an image: ' + prompt }])
+    })
   }
   /** Edita uma foto seguindo a instrucao. */
   async edit(buf, instruction) {
-    const c = this.need()
-    const jpg = await sharp(buf).rotate().resize(1280, 1280, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer()
-    if (c.p === 'openai') return this.openaiImage(c.key, instruction, jpg)
-    return this.geminiImage(c.key, [{ text: instruction }, { inline_data: { mime_type: 'image/jpeg', data: b64(jpg) } }])
+    const jpg = await sharp(buf).rotate().resize(1280, 1280, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 90 }).toBuffer()
+    return this.chain(() => this.free.edit(jpg, instruction), () => {
+      const c = this.need()
+      return c.p === 'openai' ? this.openaiImage(c.key, instruction, jpg) : this.geminiImage(c.key, [{ text: instruction }, { inline_data: { mime_type: 'image/jpeg', data: b64(jpg) } }])
+    })
   }
   /** Foto -> estilo (cartoon, anime...). */
   stylize(buf, style) {
@@ -94,6 +106,8 @@ export class Studio {
   /** Remove o fundo: remove.bg (se tiver chave) > OpenAI transparente > Gemini fundo verde + recorte. */
   async removeBg(buf) {
     const m = this.m
+    const jpg = await sharp(buf).rotate().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 92 }).toBuffer()
+    try { return await this.free.removeBg(jpg) } catch (e) { this.log?.warn('BiRefNet grátis falhou: ' + e.message); if (!m.removeBgKey && !this.cred()) throw e }
     if (m.removeBgKey) {
       const fd = new FormData()
       fd.append('image_file', new Blob([await sharp(buf).rotate().jpeg({ quality: 92 }).toBuffer()], { type: 'image/jpeg' }), 'foto.jpg'); fd.append('size', 'auto')
@@ -110,8 +124,15 @@ export class Studio {
   /** Le PDF / imagem / texto e responde a pergunta (ou resume). */
   async read(buf, mime, question) {
     const a = this.ai
-    const c = this.cred() || (a.apiKey ? { p: a.provider, key: a.apiKey } : null)
-    if (!c) throw new Error('Ligue a IA (aba IA) para ler documentos.')
+    const c = this.cred() || (a.apiKey && a.enabled !== false ? { p: a.provider, key: a.apiKey } : null)
+    if (!c || c.p === 'deepseek') { // gratis: extrai o texto do PDF e resume com a IA gratis
+      let txt = ''
+      if (/^text\/|json|csv|xml/.test(mime)) txt = Buffer.from(buf).toString('utf8')
+      else if (/pdf/.test(mime)) { const { extractText, getDocumentProxy } = await import('unpdf'); const pdf = await getDocumentProxy(new Uint8Array(buf)); txt = (await extractText(pdf, { mergePages: true })).text }
+      else throw Object.assign(new Error(), { userMsg: 'Para ler fotos e prints coloque uma chave do Gemini (grátis) na aba IA. PDF e texto eu já leio sem chave! 😉' })
+      if (!txt.trim()) throw Object.assign(new Error(), { userMsg: 'Esse PDF não tem texto (parece escaneado). Para ler PDF escaneado coloque uma chave do Gemini na aba IA.' })
+      return this.free.text('Você resume documentos para WhatsApp em português do Brasil.', ask + '\n\nDOCUMENTO:\n' + txt.slice(0, 11_000))
+    }
     const ask = question?.trim()
       ? `Responda em português do Brasil, de forma clara e curta (formato WhatsApp, use *negrito* e listas com •), com base no documento: ${question}`
       : 'Resuma este documento em português do Brasil para WhatsApp: comece com 1 linha dizendo o que é, depois os pontos principais em tópicos com •, depois valores/datas/prazos importantes se houver. Use *negrito* com moderação. Máximo 1200 caracteres.'
@@ -133,19 +154,34 @@ export class Studio {
     throw new Error('Para ler documentos use Gemini ou ChatGPT.')
   }
 
+  /** Audio -> texto: chave da IA (se tiver) ou Whisper gratis. */
+  async transcribe(ai, buf, mime) {
+    if (ai.isConfigured()) { const t = await ai.transcribe(buf, mime); if (t) return t }
+    try { return await this.free.transcribe(buf, mime) } catch (e) { this.log?.warn('Whisper grátis falhou: ' + e.message); return null }
+  }
+  /** Texto com a IA do dono ou a gratis. */
+  async text(ai, system, user) {
+    if (ai.isConfigured()) { const r = await ai.ask(system, user); if (r) return r }
+    return this.free.text(system, user)
+  }
+
   // ------------------------------------------------------------------ voz
   /** Texto -> audio de voz do WhatsApp (OGG/Opus). */
   async speak(text, voice) {
+    const v = voice || this.m.voice || ''
+    if (!this.m.imageKey || /^pt-|Neural$/.test(v) || VOICES[v.toLowerCase()]) {
+      try { return await this.free.speak(text, VOICES[v.toLowerCase()] || (/Neural$/.test(v) ? v : 'pt-BR-FranciscaNeural')) } catch (e) { this.log?.warn('voz grátis falhou: ' + e.message); if (!this.cred()) throw e }
+    }
     const c = this.need()
     const t = String(text).slice(0, 1500)
     if (c.p === 'openai') {
       const r = await req('https://api.openai.com/v1/audio/speech', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.key}` },
-        body: JSON.stringify({ model: 'gpt-4o-mini-tts', voice: voice || this.m.voice || 'nova', input: t, response_format: 'opus', instructions: 'Fale em português do Brasil, natural e simpático.' }) })
+        body: JSON.stringify({ model: 'gpt-4o-mini-tts', voice: /^[a-z]+$/.test(v) && !VOICES[v] ? v : 'nova', input: t, response_format: 'opus', instructions: 'Fale em português do Brasil, natural e simpático.' }) })
       return Buffer.from(await r.arrayBuffer())
     }
     const j = await json(`${G}gemini-2.5-flash-preview-tts:generateContent`, {
       contents: [{ parts: [{ text: 'Diga em português do Brasil, com tom natural e simpático: ' + t }] }],
-      generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice || this.m.voice || 'Kore' } } } }
+      generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: /^[A-Z][a-z]+$/.test(v) ? v : 'Kore' } } } }
     }, { 'x-goog-api-key': c.key })
     const d = j.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData
     if (!d) throw new Error('A IA não gerou o áudio.')

@@ -30,7 +30,7 @@ async function getSession(dir) {
 /** Solta a memoria do modelo depois de 3 min sem uso (plano gratis tem pouca RAM). */
 function scheduleRelease() {
   clearTimeout(idleTimer)
-  idleTimer = setTimeout(async () => { try { await session?.release?.() } catch {} session = null }, 180_000)
+  idleTimer = setTimeout(async () => { try { await session?.release?.() } catch {} session = null }, 900_000)
   idleTimer.unref?.()
 }
 

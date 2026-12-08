@@ -60,26 +60,33 @@ export async function imageSticker(buf, opts = {}) {
 }
 
 /** Video / GIF -> figurinha animada 512x512 preenchendo o quadrado.
+ *  Rapido: o video original (as vezes HD) e decodificado UMA vez para um 512x512 leve; as tentativas
+ *  de tamanho trabalham nesse arquivo pequeno, e a qualidade da 2a tentativa e calculada pelo tamanho da 1a.
  *  Sem som: ate 10 s e 500 KB (limite do WhatsApp). Com som (opts.maxBytes 1 MB): mais qualidade. */
 export async function videoSticker(buf, ext = 'mp4', opts = {}) {
-  const txt = await textOverlay(opts.top, opts.bottom)
-  const max = opts.maxBytes || 495_000, secs = Math.min(opts.maxSec || 10, 10)
-  const crop = opts.full
-    ? `scale=${S}:${S}:force_original_aspect_ratio=decrease:flags=lanczos,format=rgba,pad=${S}:${S}:(ow-iw)/2:(oh-ih)/2:color=0x00000000`
-    : `scale=${S}:${S}:force_original_aspect_ratio=increase:flags=lanczos,crop=${S}:${S}`
-  const inputs = [{ buf, ext }]
+  const max = opts.maxBytes || 495_000, secs = Math.min(opts.maxSec || 10, 10), fps = 15
+  const fit = opts.full ? `scale=${S}:${S}:force_original_aspect_ratio=decrease:flags=bicubic,scale=trunc(iw/2)*2:trunc(ih/2)*2`
+    : `scale=${S}:${S}:force_original_aspect_ratio=increase:flags=bicubic,crop=${S}:${S}`
+  const [small, txt] = await Promise.all([
+    ffmpeg([{ buf, ext }], ['-t', String(secs), '-i', '{in0}', '-an', '-sn', '-vf', `fps=${fps},${fit}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '15', '-pix_fmt', 'yuv420p', '{out}'], 'mp4', 180_000),
+    textOverlay(opts.top, opts.bottom)
+  ])
+  const inputs = [{ buf: small, ext: 'mp4' }]
   if (txt) inputs.push({ buf: txt, ext: 'png' })
   if (opts.round) inputs.push({ buf: await sharp(circleMask()).png().toBuffer(), ext: 'png' })
-  const tries = max > 600_000 ? [[15, secs, 70], [15, secs, 52], [12, secs, 40], [10, secs, 28], [8, secs, 18]]
-    : [[15, secs, 60], [15, secs, 42], [12, Math.min(secs, 8), 34], [10, Math.min(secs, 7), 26], [8, Math.min(secs, 6), 18]]
-  let out
-  for (const [fps, dur, q] of tries) {
-    let chain = `[0:v]fps=${fps},${crop},format=rgba[v]`, last = 'v', n = 1
+  const enc = async (q, f = fps, dur = secs) => {
+    let chain = `[0:v]${f < fps ? `fps=${f},` : ''}format=rgba${opts.full ? `,pad=${S}:${S}:(ow-iw)/2:(oh-ih)/2:color=0x00000000` : ''}[v]`, last = 'v'
     if (opts.round) { const m = txt ? 2 : 1; chain += `;[${m}:v]format=gray[mk];[${last}][mk]alphamerge[r]`; last = 'r' }
-    if (txt) { chain += `;[${last}][${n}:v]overlay=0:0[t]`; last = 't' }
-    out = await ffmpeg(inputs, ['-t', String(dur), '-i', '{in0}', ...(txt ? ['-i', '{in1}'] : []), ...(opts.round ? ['-i', txt ? '{in2}' : '{in1}'] : []),
-      '-filter_complex', chain, '-map', `[${last}]`, '-an', '-loop', '0', '-c:v', 'libwebp_anim', '-lossless', '0', '-quality', String(q), '-compression_level', '4', '-vsync', '0', '{out}'], 'webp', 120_000)
-    if (out.length < max) break
+    if (txt) { chain += `;[${last}][1:v]overlay=0:0[t]`; last = 't' }
+    return ffmpeg(inputs, ['-t', String(dur), '-i', '{in0}', ...(txt ? ['-i', '{in1}'] : []), ...(opts.round ? ['-i', txt ? '{in2}' : '{in1}'] : []),
+      '-filter_complex', chain, '-map', `[${last}]`, '-an', '-loop', '0', '-c:v', 'libwebp_anim', '-lossless', '0', '-quality', String(q), '-compression_level', '2', '-vsync', '0', '{out}'], 'webp', 120_000)
+  }
+  let q = max > 600_000 ? 72 : 62
+  let out = await enc(q)
+  for (let i = 0; out.length > max && i < 3; i++) {
+    // tamanho cresce ~ exponencial com a qualidade: estima a que cabe (com folga), e no fim reduz fps/duracao
+    q = Math.max(8, Math.round(q - 22 * Math.log2(out.length / (max * 0.9)) - 4))
+    out = i < 2 ? await enc(q) : await enc(Math.max(8, q - 6), 10, Math.min(secs, 7))
   }
   return addExif(out, opts)
 }

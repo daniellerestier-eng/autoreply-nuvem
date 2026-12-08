@@ -28,11 +28,15 @@ export class Free {
     if (!r.ok) throw new Error(`upload HTTP ${r.status}`)
     return { path: (await r.json())[0], meta: { _type: 'gradio.FileData' } }
   }
+  /** Disjuntor: IA que acabou de falhar por cota fica fora por alguns minutos (pula direto para a reserva, sem esperar). */
   async gradio(host, endpoint, data, ms = 150_000) {
+    this.down ||= {}
+    if (this.down[host] > Date.now()) throw new Error('IA grátis no limite (aguardando cota)')
     try { return await this.gradioOnce(host, endpoint, data, ms) } catch (e) {
-      if (e instanceof FreeError) throw e
-      await new Promise(ok => setTimeout(ok, 2500))
-      return this.gradioOnce(host, endpoint, data, ms) // 2a tentativa (espaco acordando)
+      if (e instanceof FreeError || e.busy) { this.down[host] = Date.now() + (this.getToken() ? 120_000 : 600_000); throw e }
+      await new Promise(ok => setTimeout(ok, 1500))
+      try { return await this.gradioOnce(host, endpoint, data, ms) } // 2a tentativa (espaco acordando)
+      catch (e2) { this.down[host] = Date.now() + 120_000; throw e2 }
     }
   }
   async gradioOnce(host, endpoint, data, ms) {
@@ -44,7 +48,7 @@ export class Free {
     if (!ev || ev[1] !== 'complete') {
       const msg = ev?.[2] && ev[2] !== 'null' ? ev[2] : ''
       if (/quota|exceeded|GPU/i.test(msg)) throw new FreeError('A cota grátis de IA de hoje acabou. Tente mais tarde, ou coloque um token grátis do Hugging Face em Comandos.')
-      throw new Error('IA grátis ocupada/limite ' + msg.slice(0, 120))
+      throw Object.assign(new Error('IA grátis ocupada/limite ' + msg.slice(0, 120)), { busy: true })
     }
     return JSON.parse(ev[2])
   }

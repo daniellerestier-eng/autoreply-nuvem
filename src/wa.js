@@ -167,6 +167,7 @@ export class WhatsApp {
     const realJid = this.jid(chatKey)
     const phone = realJid.endsWith('@s.whatsapp.net') ? realJid.split('@')[0] : (msg.key.participantAlt || msg.key.participant || '').split('@')[0]
     const looksCmd = /^[/!.#]\s*[a-z0-9]/i.test(text.trim()) || (!text && md && ['image', 'video', 'gif'].includes(md.kind) && media.autoSticker && !group)
+    if (looksCmd && msg.messageTimestamp && Date.now() / 1000 - Number(msg.messageTimestamp) > 600) { this.log.warn('comando antigo ignorado (chegou com mais de 10 min de atraso)'); return }
     if (looksCmd && media.enabled !== false) {
       const ctx = this.cmdCtx(msg, { chatKey, jid, text, md, phone, group })
       if (await this.onCommand(ctx)) { this.sock.readMessages([msg.key]).catch(() => {}); return }

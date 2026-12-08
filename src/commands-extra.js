@@ -71,11 +71,10 @@ export function addExtra(add, c) {
   add(['figurinhasom', 'figsom', 'stickersom', 'fsom', 'somfig'], 'Figurinhas', 'Vídeo vira figurinha animada COM SOM: toque no 🔊 da figurinha e ela toca (recurso novo do WhatsApp).', '/figsom  ·  /figsom kkkk | quando o pix cai  ·  /figsom inteira', async (ctx, a) => {
     const x = await c.need(ctx, ['video', 'gif'], HOWVID)
     const o = { ...c.split(a), ...pack(ctx) }
-    let ogg = null
-    try { ogg = await toVoice(x.buf, 'mp4', 'loudnorm=I=-16:TP=-1.5', 10) } catch {}
+    // som e imagem ao mesmo tempo (os dois cortam no mesmo ponto: 10 s ou o fim do video)
+    const [ogg, webp] = await Promise.all([toVoice(x.buf, 'mp4', 'dynaudnorm=f=200:g=11', 10).catch(() => null), videoSticker(x.buf, 'mp4', { ...o, maxBytes: 990_000 })])
     const secs = ogg ? oggSeconds(ogg) : 0
-    if (!ogg || secs < 0.3) { await ctx.reply.sticker(await videoSticker(x.buf, 'mp4', o)); return ctx.reply.text('🔇 Esse vídeo não tem som — mandei a figurinha normal.') }
-    const webp = await videoSticker(x.buf, 'mp4', { ...o, maxBytes: 990_000, maxSec: Math.ceil(secs) })
+    if (!ogg || secs < 0.3) { await ctx.reply.sticker(webp.length < 495_000 ? webp : await videoSticker(x.buf, 'mp4', o)); return ctx.reply.text('🔇 Esse vídeo não tem som — mandei a figurinha normal.') }
     if (ctx.reply.soundSticker) return ctx.reply.soundSticker(webp, ogg, secs)
     await ctx.reply.sticker(webp); await ctx.reply.audio(ogg)
   }, { heavy: true })

@@ -12,6 +12,8 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
+      - key: MALLOC_ARENA_MAX
+        value: "2"
       - key: DATA_DIR
         value: /tmp/arn
       - key: REDIS_URL

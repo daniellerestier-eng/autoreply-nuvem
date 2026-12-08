@@ -18,6 +18,7 @@ export function startHttp({ port, getToken, claim, wa, lines, cfg, db, engine, c
       reply: {
         text: async t => out.push({ type: 'text', text: t }),
         mention: async t => out.push({ type: 'text', text: t }),
+        poll: async (n, v) => out.push({ type: 'text', text: `📊 *${n}*\n` + v.map(x => '○ ' + x).join('\n') }),
         soundSticker: async (w, o) => out.push({ type: 'soundsticker', data: 'data:image/webp;base64,' + w.toString('base64'), audio: 'data:audio/ogg;base64,' + o.toString('base64') }),
         sticker: async b => out.push({ type: 'sticker', data: 'data:image/webp;base64,' + b.toString('base64') }),
         image: async (b, caption) => out.push({ type: 'image', caption, data: 'data:image/' + (b[0] === 0x89 ? 'png' : 'jpeg') + ';base64,' + b.toString('base64') }),

@@ -5,6 +5,7 @@ import { imageSticker, videoSticker, stickerToMedia } from './media/sticker.js'
 import { STYLES } from './media/studio.js'
 import { norm } from './text.js'
 import { addExtra } from './commands-extra.js'
+import { addExtra2 } from './commands-extra2.js'
 
 const PREFIX = /^[/!.#]\s*([a-z0-9çãâáàéêíóôõú]+)(?=\s|$)\s*([\s\S]*)$/i
 
@@ -142,7 +143,7 @@ export class Commands {
       await ctx.reply.image(out, `🎨 Estilo: ${STYLES[st] ? st : a || 'cartoon'}`)
     }, { heavy: true, ai: true })
     for (const [s, l, alias] of [['cartoon', 'Cartoon', ['cartoon', 'desenhar']], ['anime', 'Anime', ['anime', 'mangá', 'manga']], ['pintura', 'Pintura a óleo', ['pintura', 'quadro']], ['aquarela', 'Aquarela', ['aquarela']],
-      ['3d', 'Animação 3D', ['3d', 'filme']], ['pixel', 'Pixel art', ['pixel', 'pixelart']], ['hq', 'Quadrinhos', ['hq', 'gibi', 'comic']], ['lapis', 'Desenho a lápis', ['lapis', 'sketch']], ['neon', 'Neon', ['neon', 'cyberpunk']], ['lego', 'Blocos de montar', ['lego', 'blocos']]])
+      ['3d', 'Animação 3D', ['3d', 'animacao3d']], ['pixel', 'Pixel art', ['pixel', 'pixelart']], ['hq', 'Quadrinhos', ['hq', 'gibi', 'comic']], ['lapis', 'Desenho a lápis', ['lapis', 'sketch']], ['neon', 'Neon', ['neon', 'cyberpunk']], ['lego', 'Blocos de montar', ['lego', 'blocos']]])
       add(alias, 'IA de imagem', `Foto no estilo ${l}.`, `/${alias[0]}  ·  /${alias[0]} fig (também vira figurinha)`, styleCmd(s, l), { heavy: true, ai: true, hidden: true })
     add(['editar', 'edit', 'mudar'], 'IA de imagem', 'Edita a foto do jeito que você pedir.', '/editar coloca um chapéu de cowboy no cachorro', async (ctx, a) => {
       if (!a) throw Object.assign(new Error(), { userMsg: 'Diga o que mudar. Ex: */editar deixa o fundo uma praia*' })
@@ -244,6 +245,7 @@ export class Commands {
     add(['menu', 'ajuda', 'comandos', 'help', 'start', 'inicio'], 'Utilidades', 'Mostra todos os comandos.', '/menu', async ctx => ctx.reply.text(this.menu(ctx)))
 
     addExtra(add, this)
+    addExtra2(add, this)
 
     // ---------------------------------------------------------------- administrador
     add(['status'], 'Administrador', 'Resumo do robô hoje.', '/status', async ctx => {
@@ -272,7 +274,7 @@ export class Commands {
   menu(ctx) {
     const cats = {}
     for (const c of this.list) { if (c.hidden || (c.admin && !ctx?.isAdmin)) continue; (cats[c.cat] ||= []).push(c) }
-    const icon = { Figurinhas: '🎨', 'IA de imagem': '🤖', 'Áudio e documentos': '🎙️', Utilidades: '🧰', 'Efeitos de áudio': '🎧', Pesquisa: '🔎', 'Diversão': '🎉', Grupos: '👥', Administrador: '🔐' }
+    const icon = { Figurinhas: '🎨', 'IA de imagem': '🤖', 'Áudio e documentos': '🎙️', Utilidades: '🧰', 'Efeitos de áudio': '🎧', Pesquisa: '🔎', 'Diversão': '🎉', Grupos: '👥', 'Efeitos de foto': '🖼️', Texto: '✍️', Calculadoras: '🧮', IA: '🧠', WhatsApp: '💬', Administrador: '🔐' }
     let s = `✨ *${this.m.menuTitle || 'Menu de comandos'}* ✨\n`
     for (const [k, list] of Object.entries(cats)) s += `\n${icon[k] || '•'} *${k.toUpperCase()}*\n` + list.map(c => `▸ */${c.names[0]}* – ${c.desc.split('.')[0]}`).join('\n') + '\n'
     s += `\n🖌️ Estilos rápidos: ${['anime', 'cartoon', 'pintura', 'aquarela', '3d', 'pixel', 'hq', 'lapis', 'neon', 'lego'].map(x => '/' + x).join(' ')}`

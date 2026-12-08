@@ -28,6 +28,8 @@ async function modelPath(dir) {
 
 /** Foto -> PNG sem fundo (processo separado, ate 90 s). */
 export async function localRemoveBg(buf, dir) {
+  // trava: o recorte precisa de ~250 MB livres; com o robo ja pesado, nao arrisca derrubar o servidor
+  if (process.memoryUsage().rss > 250 * 1048576 && !process.env.BIG_RAM) throw Object.assign(new Error('memória alta, recorte local pulado'), { userMsg: 'O servidor está ocupado agora 😅 Tente de novo em 1 minuto.' })
   const model = await modelPath(dir)
   return new Promise((ok, bad) => {
     const p = fork(SELF, ['--bg-worker'], { serialization: 'advanced', execArgv: ['--max-old-space-size=160'], stdio: ['ignore', 'ignore', 'pipe', 'ipc'] })

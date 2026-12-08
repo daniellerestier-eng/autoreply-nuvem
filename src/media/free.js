@@ -112,11 +112,13 @@ export class Free {
 
   // --------------------------------------------------------------- texto
   async text(system, user) {
-    const body = { model: 'openai', messages: [{ role: 'system', content: system }, { role: 'user', content: String(user).slice(0, 12_000) }] }
-    for (let i = 0; i < 2; i++) {
-      const r = await fetch('https://text.pollinations.ai/openai', { method: 'POST', headers: { ...UA, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(60_000) })
-      if (r.ok) { const j = await r.json(); const t = j.choices?.[0]?.message?.content?.trim(); if (t) return t }
-      await new Promise(ok => setTimeout(ok, 8000))
+    const messages = [{ role: 'system', content: system }, { role: 'user', content: String(user).slice(0, 12_000) }]
+    for (const [model, ms, wait] of [['openai-fast', 30_000, 2500], ['openai', 60_000, 5000], ['openai-fast', 30_000, 0]]) { // rapido primeiro, o normal de reserva
+      try {
+        const r = await fetch('https://text.pollinations.ai/openai', { method: 'POST', headers: { ...UA, 'Content-Type': 'application/json' }, body: JSON.stringify({ model, messages }), signal: AbortSignal.timeout(ms) })
+        if (r.ok) { const j = await r.json(); const t = j.choices?.[0]?.message?.content?.trim(); if (t) return t }
+      } catch {}
+      await new Promise(ok => setTimeout(ok, wait))
     }
     throw new FreeError('A IA de texto grátis está lotada agora. Tente em 1 minuto.')
   }

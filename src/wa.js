@@ -263,10 +263,14 @@ export class WhatsApp {
       react: emoji => this.sock.sendMessage(jid, { react: { text: emoji, key: msg.key } }).catch(() => {}),
       deleteOriginal: () => this.sock.sendMessage(jid, { delete: msg.key }).catch(() => {}),
       sendTo: (to, t) => this.send(to, t),
+      profilePic: who => this.sock.profilePictureUrl(who, 'image'),
+      sender: msg.key.fromMe ? (this.me?.id || '').replace(/:\d+@/, '@') : (msg.key.participant || jid),
+      targets: (() => { const ci = Object.values(msg.message || {}).find(v => v?.contextInfo)?.contextInfo; return [...(ci?.mentionedJid || []), ...(ci?.participant ? [ci.participant] : [])] })(),
       members: group ? async () => (await this.sock.groupMetadata(jid)).participants.map(p => p.id) : null,
       reply: {
         text: t => out({ text: t }),
         mention: (t, ids) => out({ text: t, mentions: ids }),
+        poll: (name, values, multi = false) => out({ poll: { name: name.slice(0, 255), values: values.slice(0, 12), selectableCount: multi ? 0 : 1 } }),
         sticker: buf => out({ sticker: buf }),
         soundSticker: async (webp, ogg, seconds) => {
           if (this.state !== 'open') return false

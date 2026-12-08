@@ -133,8 +133,16 @@ export class Commands {
 
     // ---------------------------------------------------------------- IA de imagem
     const styleCmd = (style, label) => async (ctx, a) => {
-      const x = await this.need(ctx, ['image', 'sticker'], HOWIMG)
-      const out = await this.studio.stylize(x.buf, a && !STYLES[style] ? a : style)
+      const has = [ctx.media, ctx.quoted].some(x => x && ['image', 'sticker'].includes(x.kind))
+      const idea = String(a || '').replace(/\bfig\b/i, '').trim()
+      if (!has && idea) { // sem foto: cria do zero nesse estilo
+        const out = await this.studio.generate(`${idea}, ${STYLES[style]}`)
+        await ctx.reply.image(out, `🎨 ${label}: ${idea.slice(0, 100)}`)
+        if (/\bfig\b/i.test(a)) await ctx.reply.sticker(await imageSticker(out, this.pack(ctx)))
+        return
+      }
+      const x = await this.need(ctx, ['image', 'sticker'], HOWIMG.replace(/\.?$/, '') + ` — ou escreva o que desenhar: */${label === 'Pintura a óleo' ? 'pintura' : style} um gato astronauta*`)
+      const out = await this.studio.stylize(x.buf, idea && !STYLES[style] ? idea : style)
       await ctx.reply.image(out, `🎨 ${label}`)
       if (/fig/i.test(a)) await ctx.reply.sticker(await imageSticker(out, this.pack(ctx)))
     }
@@ -146,7 +154,7 @@ export class Commands {
     }, { heavy: true, ai: true })
     for (const [s, l, alias] of [['cartoon', 'Cartoon', ['cartoon', 'desenhar']], ['anime', 'Anime', ['anime', 'mangá', 'manga']], ['pintura', 'Pintura a óleo', ['pintura', 'quadro']], ['aquarela', 'Aquarela', ['aquarela']],
       ['3d', 'Animação 3D', ['3d', 'animacao3d']], ['pixel', 'Pixel art', ['pixel', 'pixelart']], ['hq', 'Quadrinhos', ['hq', 'gibi', 'comic']], ['lapis', 'Desenho a lápis', ['lapis', 'sketch']], ['neon', 'Neon', ['neon', 'cyberpunk']], ['lego', 'Blocos de montar', ['lego', 'blocos']]])
-      add(alias, 'IA de imagem', `Foto no estilo ${l}.`, `/${alias[0]}  ·  /${alias[0]} fig (também vira figurinha)`, styleCmd(s, l), { heavy: true, ai: true, hidden: true })
+      add(alias, 'IA de imagem', `Foto no estilo ${l} (ou cria do zero com texto).`, `/${alias[0]}  ·  /${alias[0]} um gato astronauta  ·  /${alias[0]} fig`, styleCmd(s, l), { heavy: true, ai: true, hidden: true })
     add(['editar', 'edit', 'mudar'], 'IA de imagem', 'Edita a foto do jeito que você pedir.', '/editar coloca um chapéu de cowboy no cachorro', async (ctx, a) => {
       if (!a) throw Object.assign(new Error(), { userMsg: 'Diga o que mudar. Ex: */editar deixa o fundo uma praia*' })
       const x = await this.need(ctx, ['image', 'sticker'], HOWIMG)
@@ -172,10 +180,11 @@ export class Commands {
     }, { heavy: true, ai: true })
 
     // ---------------------------------------------------------------- áudio e documentos
-    add(['texto', 'transcrever', 'tt', 'escrever', 'legenda'], 'Áudio e documentos', 'Áudio vira texto.', 'responda um áudio com /texto', async ctx => {
-      const x = await this.need(ctx, ['audio'], '*Responda um áudio* com /texto.')
+    add(['texto', 'transcrever', 'tt', 'escrever', 'legenda'], 'Áudio e documentos', 'Áudio ou vídeo vira texto (funciona sem chave, no próprio servidor).', 'responda um áudio com /texto', async ctx => {
+      const x = await this.need(ctx, ['audio', 'video'], '*Responda um áudio ou vídeo* com /texto.')
+      await ctx.react?.('🎧')
       const t = await this.studio.transcribe(this.ai, x.buf, x.mime || 'audio/ogg')
-      await ctx.reply.text(t ? `📝 *Transcrição:*\n\n${t}` : 'Não entendi o áudio 😕')
+      await ctx.reply.text(t ? `📝 *Transcrição:*\n\n${t}` : '🤐 Não consegui ouvir fala nesse áudio. Se tiver fala, tente de novo em 1 minuto.')
     }, { heavy: true, ai: true })
     add(['resumo', 'ler', 'pdf', 'resumir', 'doc'], 'Áudio e documentos', 'Lê PDF, print, foto de documento ou texto e resume. Pode fazer uma pergunta.', '/resumo  ·  /ler qual o valor total?', async (ctx, a) => {
       const qt = ctx.quoted?.kind === 'text' ? ctx.quoted.text : ''

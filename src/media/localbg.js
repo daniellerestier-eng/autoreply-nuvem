@@ -27,12 +27,16 @@ async function modelPath(dir) {
 }
 
 /** Foto -> PNG sem fundo (processo separado, ate 90 s). */
-export async function localRemoveBg(buf, dir) {
+export function localRemoveBg(buf, dir) {
+  const lane = fn => { const p = (globalThis.__heavyLane || Promise.resolve()).then(fn, fn); globalThis.__heavyLane = p.catch(() => {}); return p }
+  return lane(() => removeBgNow(buf, dir))
+}
+async function removeBgNow(buf, dir) {
   // trava: o recorte precisa de ~250 MB livres; com o robo ja pesado, nao arrisca derrubar o servidor
   if (process.memoryUsage().rss > 250 * 1048576 && !process.env.BIG_RAM) throw Object.assign(new Error('memória alta, recorte local pulado'), { userMsg: 'O servidor está ocupado agora 😅 Tente de novo em 1 minuto.' })
   const model = await modelPath(dir)
   return new Promise((ok, bad) => {
-    const p = fork(SELF, ['--bg-worker'], { serialization: 'advanced', execArgv: ['--max-old-space-size=160'], stdio: ['ignore', 'ignore', 'pipe', 'ipc'] })
+    const p = fork(SELF, ['--bg-worker'], { serialization: 'advanced', execArgv: ['--max-old-space-size=160'], env: { ...process.env, MALLOC_ARENA_MAX: '1', MALLOC_TRIM_THRESHOLD_: '131072', MALLOC_MMAP_THRESHOLD_: '131072' }, stdio: ['ignore', 'ignore', 'pipe', 'ipc'] })
     let errTxt = '', done = false
     const end = (f, v) => { if (done) return; done = true; clearTimeout(t); f(v) }
     p.stderr.on('data', d => { errTxt = (errTxt + d).slice(-500) })
@@ -72,6 +76,7 @@ async function work(buf, model) {
 }
 
 if (process.argv.includes('--bg-worker')) {
+  try { fs.writeFileSync('/proc/self/oom_score_adj', '1000') } catch {} // se faltar memoria, morre este processo e nao o robo
   process.once('message', async ({ buf, model }) => {
     try { process.send({ ok: true, png: await work(Buffer.from(buf), model) }, () => process.exit(0)) }
     catch (e) { process.send({ ok: false, error: e.message }, () => process.exit(0)) }

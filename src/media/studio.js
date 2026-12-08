@@ -1,5 +1,6 @@
 // "Estudio" de IA: editar/gerar imagem, tirar fundo, ler documentos, falar (voz).
 // Usa a chave propria de midia (Comandos) ou, se vazia, a mesma chave da IA da conversa.
+import { localTranscribe } from './whisper.js'
 import sharp from 'sharp'
 import { cfImage } from './cf.js'
 import { chromaKey } from './sticker.js'
@@ -198,9 +199,27 @@ export class Studio {
   }
 
   /** Audio -> texto: chave da IA (se tiver) ou Whisper gratis. */
-  async transcribe(ai, buf, mime) {
-    if (ai.isConfigured()) { const t = await ai.transcribe(buf, mime); if (t) return t }
-    try { return await this.free.transcribe(buf, mime) } catch (e) { this.log?.warn('Whisper grátis falhou: ' + e.message); return null }
+  /** Audio -> texto: chave da IA > Cloudflare Whisper > Gemini > Whisper NO SERVIDOR (sem cota) > Whisper online gratis. */
+  async transcribe(ai, buf, mime = 'audio/ogg') {
+    const tries = []
+    if (ai.isConfigured()) tries.push(['IA', () => ai.transcribe(buf, mime)])
+    const cf = this.cf?.()
+    if (cf && !(this.cfDown > Date.now())) tries.push(['Cloudflare Whisper', async () => {
+      const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${cf.acct}/ai/run/@cf/openai/whisper-large-v3-turbo`, { method: 'POST', headers: { Authorization: 'Bearer ' + cf.token, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(60_000), body: JSON.stringify({ audio: buf.toString('base64'), language: 'pt' }) })
+      const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + JSON.stringify(j.errors || '').slice(0, 120)); return j.result?.text
+    }])
+    const gk = this.m.imageKey && (this.m.imageProvider || 'gemini') === 'gemini' ? this.m.imageKey : ''
+    if (gk) tries.push(['Gemini', async () => {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': gk }, signal: AbortSignal.timeout(60_000),
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Transcreva este áudio exatamente como foi falado (português do Brasil). Responda só com a transcrição.' }, { inline_data: { mime_type: mime.split(';')[0], data: buf.toString('base64') } }] }] }) })
+      return (await r.json()).candidates?.[0]?.content?.parts?.map(p => p.text || '').join('').trim()
+    }])
+    tries.push(['Whisper local', () => localTranscribe(buf)])
+    tries.push(['Whisper grátis', () => this.free.transcribe(buf, mime)])
+    for (const [name, fn] of tries) {
+      try { const t = String((await fn()) || '').trim(); if (t) return t } catch (e) { this.log?.warn(name + ' falhou: ' + e.message) }
+    }
+    return null
   }
   /** Texto com a IA do dono ou a gratis. */
   /** Texto: chave da IA (se tiver) -> chave Gemini das imagens (se tiver) -> IA gratis. */

@@ -89,17 +89,23 @@ const slug = s => String(s || 'site').normalize('NFD').replace(/[̀-ͯ]/g, '').t
 export async function deployVercel(token, name, files) {
   const H = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
   const project = `${slug(name)}-${Math.random().toString(36).slice(2, 6)}`
-  const r = await fetch('https://api.vercel.com/v13/deployments?skipAutoDetectionConfirmation=1', { method: 'POST', headers: H, signal: AbortSignal.timeout(60_000),
-    body: JSON.stringify({ name: project, target: 'production', projectSettings: { framework: null }, files: files.map(f => typeof f.data === 'string' ? { file: f.file, data: f.data } : { file: f.file, data: f.data.toString('base64'), encoding: 'base64' }) }) })
-  const d = await r.json().catch(() => ({}))
+  token = String(token || '').trim().replace(/^Bearer\s+/i, ''); H.Authorization = 'Bearer ' + token
+  const body = JSON.stringify({ name: project, target: 'production', projectSettings: { framework: null }, files: files.map(f => typeof f.data === 'string' ? { file: f.file, data: f.data } : { file: f.file, data: f.data.toString('base64'), encoding: 'base64' }) })
+  const send = team => fetch('https://api.vercel.com/v13/deployments?skipAutoDetectionConfirmation=1' + (team ? '&teamId=' + team : ''), { method: 'POST', headers: H, signal: AbortSignal.timeout(60_000), body })
+  let r = await send(), d = await r.json().catch(() => ({})), team = ''
+  // token criado para um TIME (escopo de equipe) recusa a conta pessoal: tenta no time
+  if (r.status === 403 || r.status === 401) {
+    const t = await (await fetch('https://api.vercel.com/v2/teams', { headers: H, signal: AbortSignal.timeout(20_000) })).json().catch(() => ({}))
+    for (const tm of (t.teams || []).slice(0, 3)) { r = await send(tm.id); d = await r.json().catch(() => ({})); if (r.ok) { team = tm.id; break } }
+  }
   if (!r.ok) {
     const m = d.error?.message || 'HTTP ' + r.status
-    throw Object.assign(new Error('Vercel: ' + m), { userMsg: r.status === 403 || r.status === 401 ? 'O token da Vercel está inválido ou sem permissão. Gere outro em vercel.com/account/tokens e cole em Comandos.' : 'A Vercel recusou: ' + m })
+    throw Object.assign(new Error('Vercel: ' + m), { userMsg: r.status === 403 || r.status === 401 ? 'A Vercel não aceitou o token. Crie outro em vercel.com/account/tokens com *Scope = sua conta (Full Account)* e *sem data de expiração curta*, e cole no painel → Comandos → Token da Vercel.' : 'A Vercel recusou: ' + m })
   }
   let dep = d
   for (let i = 0; i < 40 && !['READY', 'ERROR', 'CANCELED'].includes(dep.readyState); i++) {
     await new Promise(ok => setTimeout(ok, 3000))
-    dep = await (await fetch(`https://api.vercel.com/v13/deployments/${d.id}`, { headers: H, signal: AbortSignal.timeout(20_000) })).json().catch(() => dep)
+    dep = await (await fetch(`https://api.vercel.com/v13/deployments/${d.id}${team ? '?teamId=' + team : ''}`, { headers: H, signal: AbortSignal.timeout(20_000) })).json().catch(() => dep)
   }
   if (dep.readyState === 'ERROR') throw Object.assign(new Error('Vercel: deploy com erro'), { userMsg: 'A Vercel deu erro ao publicar. Tente de novo.' })
   const host = (dep.alias || []).find(a => a.endsWith('.vercel.app')) || (dep.alias || [])[0] || dep.url || d.url

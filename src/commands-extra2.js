@@ -181,7 +181,12 @@ export function addExtra2(add, c) {
   })
   add(['ip', 'meuip', 'iplocal'], 'Pesquisa', 'Localização e provedor de um IP.', '/ip 8.8.8.8', async (ctx, a) => {
     const ip = (a.match(/[\d.]{7,15}|[0-9a-f:]{6,}/i) || [])[0]; if (!ip) throw E('Mande o IP. Ex: */ip 8.8.8.8*')
-    const j = await json(`https://ipwho.is/${ip}?lang=pt-BR`); if (!j.success) throw E('IP inválido.')
+    let j = await json(`https://ipwho.is/${ip}?lang=pt-BR`).catch(() => null)
+    if (!j?.success) { // reserva: ip-api.com
+      const k = await json(`http://ip-api.com/json/${ip}?lang=pt-BR&fields=status,query,city,regionName,country,countryCode,isp,org,timezone`).catch(() => null)
+      if (k?.status !== 'success') throw E(j && !j.success ? 'IP inválido.' : 'O serviço de IP não respondeu agora. Tente em instantes.')
+      j = { ip: k.query, city: k.city, region: k.regionName, country: k.country, flag: { emoji: String.fromCodePoint(...[...k.countryCode].map(ch => 127397 + ch.charCodeAt(0))) }, connection: { isp: k.isp || k.org }, timezone: { id: k.timezone } }
+    }
     await ctx.reply.text(`🌐 *${j.ip}*\n📍 ${j.city}, ${j.region} – ${j.country} ${j.flag?.emoji || ''}\n🏢 ${j.connection?.isp || j.connection?.org || '?'}\n🕐 ${j.timezone?.id || ''}`)
   })
   add(['github', 'gh'], 'Pesquisa', 'Perfil de alguém no GitHub.', '/github torvalds', async (ctx, a) => {
@@ -298,9 +303,12 @@ export function addExtra2(add, c) {
     setTimeout(() => ctx.reply.text('⏰ *Lembrete:* ' + m[3]).catch(() => {}), ms).unref?.()
     await ctx.reply.text(`✅ Combinado! Te lembro às *${new Date(Date.now() + ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}*.\n_Obs.: se o servidor reiniciar, o lembrete se perde._`)
   })
-  add(['fotoperfil', 'perfil', 'pfp', 'foto2'], 'WhatsApp', 'Pega a foto de perfil (sua, de quem você marcar ou responder).', '/perfil  ·  /perfil @fulano', async ctx => {
+  add(['fotoperfil', 'perfil', 'pfp', 'foto2'], 'WhatsApp', 'Pega a foto de perfil (sua, de quem você marcar, responder ou do número).', '/perfil  ·  /perfil @fulano  ·  /perfil 24999999999', async ctx => {
     if (!ctx.profilePic) throw E('Funciona só no WhatsApp.')
-    const who = ctx.targets?.[0] || ctx.sender
+    let who = ctx.targets?.[0] || ctx.sender || (ctx.phone ? ctx.phone + '@s.whatsapp.net' : '')
+    const num = String(ctx.text || '').replace(/^\S+/, '').replace(/\D/g, '')
+    if (!ctx.targets?.[0] && num.length >= 10) who = (num.length <= 11 ? '55' : '') + num + '@s.whatsapp.net'
+    if (!who) throw E('Marque alguém ou mande o número. Ex: */perfil 24999999999*')
     let u; try { u = await ctx.profilePic(who) } catch {}
     if (!u) throw E('Essa pessoa não tem foto de perfil (ou ela é privada).')
     await ctx.reply.image(await img(u), '🖼️ @' + who.split('@')[0])

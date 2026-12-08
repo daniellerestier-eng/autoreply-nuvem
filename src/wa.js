@@ -131,9 +131,19 @@ export class WhatsApp {
   /** chatKey (com prefixo do numero) -> jid do WhatsApp */
   jid(chatKey) { return this.prefix && chatKey.startsWith(this.prefix) ? chatKey.slice(this.prefix.length) : chatKey }
 
-  dl(message, key) {
+  async dl(message, key) {
     message = message.audioStickerMessage?.message || message.ephemeralMessage?.message?.audioStickerMessage?.message || message
-    return downloadMediaMessage({ key, message }, 'buffer', {}, { logger: undefined, reuploadRequest: this.sock.updateMediaMessage })
+    try { return await downloadMediaMessage({ key, message }, 'buffer', {}, { logger: undefined, reuploadRequest: this.sock.updateMediaMessage }) }
+    catch (e) {
+      if (/directPath|media URL|404|410/i.test(e.message || '')) throw Object.assign(e, { userMsg: 'Não consegui baixar esse arquivo (o WhatsApp não mandou o link dele). Mande o arquivo de novo e responda ELE com o comando. 🙏' })
+      throw e
+    }
+  }
+  /** Guarda as ultimas mensagens com midia: a citacao as vezes vem sem o link do arquivo, ai baixamos pelo original. */
+  keepMedia(msg) {
+    if (!msg?.key?.id || !msg.message || !this.mediaOf(msg)) return
+    const c = (this.mcache ||= new Map()); c.set(msg.key.id, msg)
+    if (c.size > 300) c.delete(c.keys().next().value)
   }
   /** Mensagem respondida (citada): tipo + como baixar. */
   quotedOf(msg, jid) {
@@ -146,7 +156,7 @@ export class WhatsApp {
     const fake = { message: q }
     const md = this.mediaOf(fake)
     const key = { remoteJid: jid, id: ci.stanzaId, fromMe: false, participant: ci.participant }
-    if (md) return { ...md, download: () => this.dl(q, key) }
+    if (md) return { ...md, download: () => { const orig = this.mcache?.get(ci.stanzaId); return orig ? this.dl(orig.message, orig.key).catch(() => this.dl(q, key)) : this.dl(q, key) } }
     const text = this.textOf(fake)
     return text ? { kind: 'text', text } : null
   }
@@ -155,6 +165,7 @@ export class WhatsApp {
     const jid = msg.key?.remoteJid || ''
     if (!msg.message || jid === 'status@broadcast' || jid.endsWith('@newsletter') || jid.endsWith('@broadcast')) return
     if (msg.message.protocolMessage || msg.message.reactionMessage || msg.message.pollUpdateMessage) return
+    try { this.keepMedia(msg) } catch {}
     const group = isJidGroup(jid)
     const media = this.getMedia()
     if (msg.key.fromMe) return this.onOwnMessage(msg, jid, group, media)
@@ -252,7 +263,7 @@ export class WhatsApp {
     const out = async (content, opts = {}) => {
       if (this.state !== 'open') return false
       const r = await this.sock.sendMessage(jid, content, { quoted: msg, ...opts })
-      if (r?.key?.id) this.remember(r.key.id)
+      if (r?.key?.id) { this.remember(r.key.id); this.keepMedia(r) }
       return true
     }
     return {

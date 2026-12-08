@@ -9,11 +9,12 @@ import { Ai } from './ai.js'
 import { Engine } from './engine.js'
 import { Lines } from './lines.js'
 import { Commands } from './commands.js'
+import { Pix } from './pix.js'
 import { Studio } from './media/studio.js'
 import { startHttp } from './server.js'
 import { openKv } from './kv.js'
 
-const VERSION = '2.6.1'
+const VERSION = '2.7.0'
 const DATA = path.resolve(process.env.DATA_DIR || './data')
 fs.mkdirSync(DATA, { recursive: true })
 const log = makeLog()
@@ -61,6 +62,10 @@ lines = new Lines({ kv, dir: DATA, db, cfg, log, wire: wa => {
 } })
 lines.startAll()
 const wa = lines.main()
+commands.pix = new Pix({ cfg, db, log,
+  send: async (k, content) => { if (k.startsWith('test:')) { testOut.get(k)?.push(content.image ? { type: 'image', caption: content.caption } : { type: 'text', text: content.text }); return true } return lines.route(k).sendRaw(k, content) },
+  ownerKey: () => lines.main()?.me?.id || '' })
+commands.pix.watch()
 
 startHttp({ port: +(process.env.PORT || 80), getToken: () => token, claim: async () => { if (token) return null; const t = newToken(); await saveToken(t); log.info('Senha criada pelo app'); return t }, wa, lines, cfg, db, engine, commands, studio, log, version: VERSION })
 

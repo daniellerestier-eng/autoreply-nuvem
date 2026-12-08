@@ -88,7 +88,7 @@ const LAB = [
 ]
 let labFile = null, catalog = null
 async function cmd() {
-  const m = C.media || (C.media = {})
+  const m = C.media || (C.media = {}), px = C.pix || (C.pix = {})
   V().innerHTML = `<h1>⚡ Comandos e figurinhas</h1><p class="sub">Seus clientes mandam <b>/fig</b> com uma foto e recebem figurinha na hora. Tem IA de imagem, voz, leitura de PDF e muito mais.</p>
   <div class="card hero">${sw('men', '<b>Comandos ligados</b>', m.enabled !== false)}
     <div class="mut">✅ <b>IA grátis já incluída, sem chave:</b> criar imagem (FLUX), foto em anime/editar (FLUX Kontext), tirar fundo (BiRefNet), voz (Microsoft neural), áudio em texto (Whisper) e resumo/tradução.</div></div>
@@ -136,9 +136,48 @@ async function cmd() {
    <label class="f">Voz do /falar</label><select id="mvo">${[['francisca', 'Francisca (feminina, grátis)'], ['thalita', 'Thalita (feminina, grátis)'], ['antonio', 'Antônio (masculina, grátis)'], ...(m.imageKey ? ((m.imageProvider || 'gemini') === 'openai' ? ['nova', 'coral', 'shimmer', 'onyx'] : ['Kore', 'Aoede', 'Puck', 'Charon']).map(v => [v, v + ' (chave)']) : [])].map(([v, l]) => `<option value="${v}" ${(m.voice || 'francisca') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
    ${sw('mft', 'Áudio do cliente inicia a conversa mesmo sem chave (transcrição grátis)', m.freeTranscribe !== false)}</div>
 
+  <h2>💠 Pix</h2><div class="card">
+   ${sw('pxen', 'Ativar comandos de Pix (<b>/pix</b>, <b>/cobrar</b>, <b>/paguei</b>, <b>/aprovar</b>, <b>/vendas</b>…)', px.enabled !== false)}
+   <div class="chips" style="margin-top:8px">${[['key', '🔑 Minha chave Pix (grátis, eu aprovo)'], ['gateway', '⚡ Gateway (confirma sozinho)']].map(([k, l]) => `<button class="chip ${(px.mode || 'key') === k ? 'on' : ''}" data-pxm="${k}">${l}</button>`).join('')}</div>
+   <label class="f">Chave Pix (CPF, CNPJ, celular, e-mail ou aleatória)</label><input id="pxk" value="${esc(px.key || '')}" placeholder="Ex: +5524999998888 ou seu@email.com">
+   <div class="row"><div style="flex:2"><label class="f">Nome do recebedor</label><input id="pxn" value="${esc(px.name || '')}" placeholder="Como aparece no banco"></div><div style="flex:1"><label class="f">Cidade</label><input id="pxc" value="${esc(px.city || '')}" placeholder="Volta Redonda"></div></div>
+   ${(px.mode || 'key') === 'gateway' ? `<label class="f">Gateway</label><div class="chips">${[['mercadopago', 'Mercado Pago'], ['abacatepay', 'AbacatePay'], ['openpix', 'Woovi / OpenPix']].map(([k, l]) => `<button class="chip ${(px.gateway || 'mercadopago') === k ? 'on' : ''}" data-pxg="${k}">${l}</button>`).join('')}</div>
+   <label class="f">${{ mercadopago: 'Access Token (Mercado Pago → Suas integrações → Credenciais de produção, APP_USR-…)', abacatepay: 'Chave de API (AbacatePay → Integração → API Keys)', openpix: 'AppID (Woovi → API/Plugins → Nova API)' }[px.gateway || 'mercadopago']}</label>
+   <input id="pxt" type="password" placeholder="${px.token ? '•••••• (salvo — cole outro para trocar)' : 'cole aqui'}">
+   ${(px.gateway || 'mercadopago') === 'mercadopago' ? `<label class="f">E-mail do pagador padrão (o Mercado Pago exige um)</label><input id="pxe" value="${esc(px.email || '')}" placeholder="vendas@sualoja.com">` : ''}
+   <p class="mut" style="margin:4px 0 0">Com gateway o robô confere o pagamento a cada 15 s e manda a mensagem de aprovado sozinho. A chave acima vira reserva se o gateway cair.</p>` : '<p class="mut" style="margin:4px 0 0">O cliente paga e manda <b>/paguei</b> (com o comprovante). Você recebe no seu WhatsApp e responde <b>/aprovar ID</b> ou <b>/recusar ID motivo</b>.</p>'}
+   <div class="row"><div style="flex:1"><label class="f">Validade (min)</label><input id="pxx" type="number" value="${px.expiresMin ?? 60}"></div><div style="flex:1"><label class="f">Mínimo R$</label><input id="pxmi" type="number" value="${px.minValue ?? 1}"></div><div style="flex:1"><label class="f">Máximo R$</label><input id="pxma" type="number" value="${px.maxValue ?? 10000}"></div></div>
+   ${sw('pxfa', 'Clientes podem gerar <b>/pix valor</b> sozinhos (desligado = só você cobra)', px.forAll !== false)}
+   ${sw('pxno', 'Me avisar no WhatsApp quando um Pix for pago', px.notifyOwner !== false)}
+   <p class="mut" style="margin:10px 0 0">Mensagens — use {nome} {valor} {descricao} {id} {motivo}</p>
+   ${[['msgCreated', '💠 Ao gerar a cobrança'], ['msgPaid', '✅ Pagamento aprovado'], ['msgRejected', '❌ Pagamento recusado'], ['msgWaiting', '🕐 Cliente avisou que pagou']].map(([k, l]) => `<label class="f">${l}</label><textarea data-pxt="${k}" rows="3">${esc(px[k] || '')}</textarea>`).join('')}
+   <div class="row" style="margin-top:10px"><input id="pxtv" type="number" value="1" style="width:90px"><button class="btn" id="pxtest">🧪 Gerar Pix de teste</button></div><div id="pxout" class="center"></div>
+   <h3 style="margin:16px 0 6px">Cobranças</h3><div id="pxlist" class="mut">Carregando…</div></div>
+
   <h2>Todos os comandos</h2><div class="row"><button class="btn sec" id="cpmenu">📋 Copiar o /menu para divulgar</button></div><div id="cat" style="margin-top:12px">Carregando…</div>`
 
   const sv = () => { save() }
+  // ---- Pix
+  bind('pxen', v => { px.enabled = v; sv() }); bind('pxfa', v => { px.forAll = v; sv() }); bind('pxno', v => { px.notifyOwner = v; sv() })
+  document.querySelectorAll('[data-pxm]').forEach(b => b.onclick = () => { px.mode = b.dataset.pxm; sv(); cmd() })
+  document.querySelectorAll('[data-pxg]').forEach(b => b.onclick = () => { px.gateway = b.dataset.pxg; px.token = ''; sv(); cmd() })
+  for (const [id, k] of [['pxk', 'key'], ['pxn', 'name'], ['pxc', 'city'], ['pxe', 'email']]) bind(id, v => { px[k] = v.trim(); sv() }, 'input')
+  for (const [id, k] of [['pxx', 'expiresMin'], ['pxmi', 'minValue'], ['pxma', 'maxValue']]) bind(id, v => { px[k] = Math.max(0, +v || 0); sv() }, 'input')
+  bind('pxt', v => { if (v.trim()) { px.token = v.trim(); sv() } }, 'input')
+  document.querySelectorAll('[data-pxt]').forEach(t => t.oninput = () => { px[t.dataset.pxt] = t.value; sv() })
+  const brl = v => 'R$ ' + (+v).toFixed(2).replace('.', ',')
+  const pxLoad = async () => {
+    const el = $('#pxlist'); if (!el) return
+    try {
+      const r = await api('/api/pix'), S = { pending: '🕐', waiting: '🔎', paid: '✅', rejected: '❌', expired: '⌛' }
+      el.innerHTML = `<div class="chips"><span class="chip">24h ${brl(r.stats.day?.total || 0)}</span><span class="chip">7 dias ${brl(r.stats.week?.total || 0)}</span><span class="chip">30 dias ${brl(r.stats.month?.total || 0)}</span></div>` +
+        (r.list.length ? r.list.map(o => `<div class="row" style="align-items:center;border-bottom:1px solid #8882;padding:6px 0"><div style="flex:1">${S[o.status] || '•'} <b>#${o.id}</b> ${brl(o.amount)} · ${esc(o.name || (o.phone ? '+' + o.phone : ''))} <span class="mut">${esc(o.desc || '')}</span></div>${/pending|waiting/.test(o.status) ? `<button class="btn sec" data-pxa="approve" data-id="${o.id}">✅</button><button class="btn sec" data-pxa="reject" data-id="${o.id}">❌</button>` : ''}</div>`).join('') : '<p>Nenhuma cobrança ainda.</p>')
+      el.querySelectorAll('[data-pxa]').forEach(b => b.onclick = async () => { const msg = prompt(b.dataset.pxa === 'approve' ? 'Mensagem extra para o cliente (opcional):' : 'Motivo da recusa:'); if (msg === null) return; await api('/api/pix/action', { id: b.dataset.id, action: b.dataset.pxa, msg }); toast('Feito ✔'); pxLoad() })
+    } catch (e) { el.textContent = e.message }
+  }
+  pxLoad()
+  $('#pxtest').onclick = async () => { try { await flush(); const r = await api('/api/pix/test', { amount: +$('#pxtv').value || 1 }); $('#pxout').innerHTML = `<img src="${r.qr}" style="width:200px;margin-top:10px;border-radius:12px"><p class="mut">#${r.id} via ${esc(r.via)}</p><textarea rows="3" readonly onclick="this.select()">${esc(r.code)}</textarea>`; pxLoad() } catch (e) { toast(e.message) } }
+
   bind('men', v => { m.enabled = v; sv() })
   document.querySelectorAll('[data-who]').forEach(b => b.onclick = () => { m.who = b.dataset.who; sv(); cmd() })
   document.querySelectorAll('[data-ip]').forEach(b => b.onclick = () => { m.imageProvider = b.dataset.ip; m.voice = ''; sv(); cmd() })

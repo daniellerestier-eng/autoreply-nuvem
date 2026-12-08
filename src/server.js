@@ -83,6 +83,9 @@ export function startHttp({ port, getToken, claim, wa, lines, cfg, db, engine, c
     'GET /api/contacts': () => ({ contacts: Object.values(db.d.contacts).sort((a, b) => b.lastSeen - a.lastSeen).slice(0, 500) }),
     'POST /api/contact/pause': async b => { db.touchContact(b.chatKey, '', ''); db.setPaused(b.chatKey, b.minutes > 0 ? Date.now() + b.minutes * 60_000 : 0); return { ok: true } },
     'POST /api/reset-runs': async b => { db.restartAll(b.flowId || null); log.info('Reiniciado para todos: próxima mensagem começa do início'); return { ok: true } },
+    'GET /api/pix': () => { const p = commands.pix; if (!p) return { ok: true, list: [], stats: {} }; return { ok: true, list: p.list.slice(0, 60).map(({ code, ...o }) => o), stats: { day: p.stats(Date.now() - 864e5), week: p.stats(Date.now() - 7 * 864e5), month: p.stats(Date.now() - 30 * 864e5) } } },
+    'POST /api/pix/action': async b => { const p = commands.pix, o = p?.find(b.id); if (!o) throw new Error('pedido não encontrado'); if (b.action === 'approve') await p.markPaid(o, 'manual', b.msg ? cfg.data.pix.msgPaid + '\n\n' + b.msg : ''); else if (b.action === 'reject') await p.reject(o, b.msg || ''); else { o.status = 'expired'; db.save() } return { ok: true } },
+    'POST /api/pix/test': async b => { const p = commands.pix; if (!p?.ready()) throw new Error('Configure a chave Pix ou o gateway primeiro'); const r = await p.create({ amount: +b.amount || 1, desc: 'Teste do painel', chatKey: 'test:pix', name: 'Teste', by: 'dono' }); return { ok: true, id: r.p.id, via: r.p.via, code: r.code, qr: 'data:image/png;base64,' + r.qr.toString('base64'), link: r.link } },
     'GET /api/stats': () => ({ stats: db.d.stats, votes: db.d.votes, daily: db.d.daily }),
     'GET /api/logs': () => ({ lines: log.lines.slice(-200) }),
     'POST /api/ai-test': async b => {

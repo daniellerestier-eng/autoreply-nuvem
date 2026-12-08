@@ -41,6 +41,15 @@ export const DEFAULTS = {
     imageProvider: 'gemini', imageKey: '', imageModel: '', removeBgKey: '', voice: '', bgPng: false,
     ownerCommands: true, ownerDelete: false, freeTranscribe: true, hfToken: '', deepseekKey: '', deepseekModel: '', cfAccount: '', cfToken: '', vercelToken: '', siteForAll: false
   },
+  // Pix: chave pronta (BR Code gerado aqui) ou gateway (cobranca com confirmacao automatica)
+  pix: {
+    enabled: true, forAll: true, mode: 'key', key: '', name: '', city: '', gateway: 'mercadopago', token: '', email: '',
+    expiresMin: 60, minValue: 1, maxValue: 10000, notifyOwner: true,
+    msgCreated: '💠 *Pix de {valor}*\n{descricao}\n\nCopie o código abaixo e cole no app do seu banco (Pix Copia e Cola). Pedido *#{id}*',
+    msgPaid: '✅ *Pagamento aprovado!* Obrigado, {nome}! 🎉\nPedido *#{id}* – {valor}\n{descricao}',
+    msgRejected: '❌ Não conseguimos confirmar o pagamento do pedido *#{id}*. {motivo}\nSe já pagou, mande o comprovante aqui.',
+    msgWaiting: '🕐 Recebemos! Vamos conferir o pagamento do pedido *#{id}* e já te avisamos.'
+  },
   lines: []
 }
 
@@ -51,6 +60,7 @@ export class Config {
     d.settings = { ...DEFAULTS.settings, ...(d.settings || {}) }
     d.ai = { ...DEFAULTS.ai, ...(d.ai || {}) }
     d.media = { ...DEFAULTS.media, ...(d.media || {}) }
+    d.pix = { ...DEFAULTS.pix, ...(d.pix || {}) }
     d.lines ||= []
   }
   get data() { return this.s.data }
@@ -75,6 +85,11 @@ export class Config {
         if (patch.media[k + 'Clear']) { d.media[k] = ''; delete d.media[k + 'Clear'] }
       }
     }
+    if (patch.pix) {
+      const old = d.pix.token, oldGw = d.pix.gateway
+      d.pix = { ...d.pix, ...patch.pix }
+      if (!patch.pix.token || String(patch.pix.token).startsWith('•')) d.pix.token = patch.pix.gateway && patch.pix.gateway !== oldGw ? '' : old || '' // trocou de gateway: o token antigo nao serve
+    }
     d.updatedAt = Date.now()
     this.s.flush()
   }
@@ -83,6 +98,7 @@ export class Config {
     const d = structuredClone(this.s.data)
     d.ai.apiKey = d.ai.apiKey ? '•••' : ''
     for (const k of ['imageKey', 'removeBgKey', 'hfToken', 'deepseekKey', 'cfToken', 'vercelToken']) d.media[k] = d.media[k] ? '•••' : ''
+    if (d.pix) d.pix.token = d.pix.token ? '•••' : ''
     return d
   }
 }

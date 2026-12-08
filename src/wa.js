@@ -293,6 +293,13 @@ export class WhatsApp {
     if (r?.key?.id) this.remember(r.key.id)
     return true
   }
+  /** Conteudo livre (texto, imagem, documento) para qualquer conversa – usado pelo Pix. */
+  async sendRaw(chatKey, content) {
+    if (this.state !== 'open') throw new Error('WhatsApp offline')
+    const r = await this.sock.sendMessage(this.jid(chatKey), content)
+    if (r?.key?.id) this.remember(r.key.id)
+    return true
+  }
   async sendPoll(chatKey, title, options, multi, meta) {
     if (this.state !== 'open') return false
     try {

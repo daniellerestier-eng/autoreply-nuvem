@@ -119,8 +119,8 @@ async function refresh(){S=await api('/api/status');const on=S.state==='open'
  $('#dot').className='dot '+(on?(S.botEnabled?'on':'wait'):S.state==='qr'||S.state==='logged_out'?'wait':'bad')
  $('#stxt').textContent=on?(S.botEnabled?'Respondendo':'Pausado'):S.state==='qr'||S.state==='logged_out'?'Conectar WhatsApp':'Conectando…'}
 async function loadCfg(){C=await api('/api/config');C.flows=C.flows||[];if(!C.flows.length){C.flows.push(sampleFlow());await flush()}}
-const flush=()=>{clearTimeout(saveTimer);return api('/api/config',{flows:C.flows,settings:C.settings,ai:C.ai,media:C.media,flowsEnabled:C.flowsEnabled,botEnabled:C.botEnabled,source:'web'}).then(()=>{$('#saved').textContent='Salvo ✓'})}
-function save(now){clearTimeout(saveTimer);$('#saved').textContent='Salvando…';saveTimer=setTimeout(async()=>{try{await api('/api/config',{flows:C.flows,settings:C.settings,ai:C.ai,media:C.media,flowsEnabled:C.flowsEnabled,botEnabled:C.botEnabled,source:'web'});$('#saved').textContent='Salvo ✓'}catch(e){$('#saved').textContent='';toast('Não salvou: '+e.message)}},now?10:700)}
+const flush=()=>{clearTimeout(saveTimer);return api('/api/config',{flows:C.flows,settings:C.settings,ai:C.ai,media:C.media,pix:C.pix,flowsEnabled:C.flowsEnabled,botEnabled:C.botEnabled,source:'web'}).then(()=>{$('#saved').textContent='Salvo ✓'})}
+function save(now){clearTimeout(saveTimer);$('#saved').textContent='Salvando…';saveTimer=setTimeout(async()=>{try{await api('/api/config',{flows:C.flows,settings:C.settings,ai:C.ai,media:C.media,pix:C.pix,flowsEnabled:C.flowsEnabled,botEnabled:C.botEnabled,source:'web'});$('#saved').textContent='Salvo ✓'}catch(e){$('#saved').textContent='';toast('Não salvou: '+e.message)}},now?10:700)}
 setInterval(()=>{if(T&&!document.hidden)refresh().then(()=>{if(tab==='home')paintHome()}).catch(()=>{})},4000)
 
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>go(b.dataset.t))

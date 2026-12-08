@@ -27,10 +27,16 @@ export function addExtra5(add, c) {
     await ctx.reply.image(img, `🛰️ *Estação Espacial Internacional*\n📍 ${s.latitude.toFixed(2)}, ${s.longitude.toFixed(2)}${co.country_code && co.country_code !== '??' ? ' (sobre ' + co.country_code + ')' : ' (sobre o oceano)'}\n🚀 ${Math.round(s.velocity).toLocaleString('pt-BR')} km/h · ${Math.round(s.altitude)} km de altura\n${s.visibility === 'daylight' ? '☀️ no lado iluminado' : '🌙 no lado escuro'}`)
   }, { heavy: true })
   add(['nasa', 'astronomia', 'fotodoespaco'], 'Pesquisa', 'A foto astronômica do dia da NASA, explicada em português.', '/nasa', async ctx => {
-    let j; try { j = await json('https://api.nasa.gov/planetary/apod?api_key=DEMO_KEY&thumbs=true', 25000) } catch { throw E('A NASA não respondeu agora. Tente mais tarde. 🚀') }
+    let j = await json('https://api.nasa.gov/planetary/apod?api_key=DEMO_KEY&thumbs=true', 12000).catch(() => null)
+    if (!j?.url) { // reserva: acervo de imagens da NASA (sem chave)
+      const q = pick(['nebula', 'galaxy', 'hubble deep field', 'james webb', 'jupiter', 'saturn rings', 'mars surface', 'earth from space', 'aurora from space', 'supernova', 'astronaut spacewalk'])
+      const it = shuffle((await json(`https://images-api.nasa.gov/search?q=${encodeURIComponent(q)}&media_type=image&page_size=40`)).collection.items.filter(i => i.links?.[0]?.href))[0]
+      if (!it) throw E('A NASA não respondeu agora. Tente mais tarde. 🚀')
+      const d = it.data[0]; j = { title: d.title, explanation: String(d.description || '').replace(/<[^>]+>/g, '').slice(0, 1500), media_type: 'image', url: it.links[0].href.replace('~thumb', '~medium') }
+    }
     const txt = await ai('Traduza e resuma para português do Brasil em até 500 caracteres, tom de divulgação científica. Comece com o título traduzido em *negrito*.', `${j.title}\n${j.explanation}`).catch(() => `*${j.title}*\n${j.explanation.slice(0, 500)}`)
     const u = j.media_type === 'image' ? j.url : j.thumbnail_url
-    if (u) await ctx.reply.image(await sharp(await buf(u, 30000)).resize(1280, 1280, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer(), `🔭 ${txt}`); else await ctx.reply.text(`🔭 ${txt}\n${j.url}`)
+    if (u) await ctx.reply.image(await sharp(await buf(u, 30000).catch(() => buf(u.replace('~medium', '~thumb')))).resize(1280, 1280, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer(), `🔭 ${txt}`); else await ctx.reply.text(`🔭 ${txt}\n${j.url}`)
   }, { heavy: true })
   add(['hoje', 'nestedia', 'historia2'], 'Pesquisa', 'O que aconteceu neste dia na história.', '/hoje  ·  /hoje 25/12', async (ctx, a) => {
     const d = dt(a) || nowBR(), mm = String(d.getMonth() + 1).padStart(2, '0'), dd = String(d.getDate()).padStart(2, '0')

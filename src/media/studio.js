@@ -230,10 +230,9 @@ export class Studio {
   /** Texto: chave da IA (se tiver) -> chave Gemini das imagens (se tiver) -> IA gratis. */
   async text(ai, system, user) { return waFmt(await this.textRaw(ai, system, user)) }
   async textRaw(ai, system, user) {
-    if (ai.hasKey?.() || ai.isConfigured()) { try { const r = await ai.raw(system, user); if (r) return r.trim() } catch (e) { this.log?.warn('IA (chave) falhou: ' + e.message) } }
-    if (this.m.deepseekKey && !(ai.hasKey?.() && this.ai.provider === 'deepseek')) {
-      try { const r = await this.ds([{ role: 'system', content: system }, { role: 'user', content: String(user).slice(0, 100_000) }]); if (r) return r } catch (e) { this.log?.warn('DeepSeek falhou: ' + e.message) }
-    }
+    // DeepSeek primeiro (modelo rapido, ate 90 s): respostas longas como cardapio/roteiro nao estouram o tempo
+    if (this.dsKey()) { try { const r = await this.ds([{ role: 'system', content: system }, { role: 'user', content: String(user).slice(0, 100_000) }], 90_000); if (r) return r } catch (e) { this.log?.warn('DeepSeek falhou: ' + e.message) } }
+    if ((ai.hasKey?.() || ai.isConfigured()) && !(this.ai?.provider === 'deepseek' && this.dsKey())) { try { const r = await ai.raw(system, user); if (r) return r.trim() } catch (e) { this.log?.warn('IA (chave) falhou: ' + e.message) } }
     const gk = this.m.imageKey && (this.m.imageProvider || 'gemini') === 'gemini' ? this.m.imageKey : ''
     if (gk) {
       try {

@@ -222,9 +222,16 @@ export function addMusic(add, c) {
     if (!a) throw E('Qual rádio? Ex: */ouvirradio band fm*')
     const l = await radios(a, 5); if (!l.length) throw E('Não achei essa rádio.')
     let last
-    for (const r of l.slice(0, 3)) {
+    for (const r of l.filter(x => !/\.m3u8|\.pls|\.m3u(\?|$)/i.test(x.url_resolved)).slice(0, 3)) {
       try {
-        const out = await ffmpeg([], ['-t', '20', '-i', r.url_resolved, '-vn', '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '48k', '{out}'], 'ogg', 45_000)
+        // baixa ~20 s do stream pelo Node (o ffmpeg embutido nao abre https) e converte
+        const ctl = new AbortController(), res = await fetch(r.url_resolved, { headers: { 'User-Agent': 'AutoReplyBot/3.0', 'Icy-MetaData': '0' }, signal: ctl.signal })
+        if (!res.ok || !res.body) throw new Error('HTTP ' + res.status)
+        const want = Math.max(160_000, ((r.bitrate || 64) * 1000 / 8) * 22), chunks = []; let got = 0; const t0 = Date.now()
+        for await (const ch of res.body) { chunks.push(ch); got += ch.length; if (got >= want || Date.now() - t0 > 30_000) break }
+        ctl.abort()
+        const ext = /aac|mp4/i.test(r.codec || res.headers.get('content-type') || '') ? 'aac' : /ogg|opus/i.test(r.codec || '') ? 'ogg' : 'mp3'
+        const out = await ffmpeg([{ buf: Buffer.concat(chunks), ext }], ['-i', '{in0}', '-t', '20', '-vn', '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '48k', '{out}'], 'ogg', 45_000)
         if (out.length < 8000) throw new Error('sem áudio')
         await ctx.reply.text(`📻 *${r.name.trim()}* – ao vivo agora\n🔗 ${r.url_resolved}`); return ctx.reply.audio(out)
       } catch (e) { last = e }

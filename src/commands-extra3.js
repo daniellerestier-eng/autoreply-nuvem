@@ -11,7 +11,7 @@ export function addExtra3(add, c) {
   /** Texto da IA: DeepSeek (modo JSON, barato) > outras chaves > gratis. */
   const askJson = async (system, user) => {
     if (st().dsKey()) { try { return jsonOf(await st().ds([{ role: 'system', content: system }, { role: 'user', content: user }], 90_000, { response_format: { type: 'json_object' }, max_tokens: 2500 })) } catch (e) { c.log?.warn('DeepSeek JSON: ' + e.message) } }
-    return jsonOf(await st().text(c.ai, system, user))
+    return jsonOf(await st().textRaw(c.ai, system, user))
   }
 
   add(['site', 'criarsite', 'landing', 'pagina'], 'IA', 'Cria um site completo do seu negócio e publica na Vercel (manda o link). Precisa do token da Vercel em Comandos.', '/site Pizzaria do Zé, delivery em Volta Redonda, zap 24999999999', async (ctx, a) => {
@@ -38,7 +38,7 @@ export function addExtra3(add, c) {
   add(['logo', 'svg', 'vetor', 'icone'], 'IA de imagem', 'A IA desenha um logo/ilustração em vetor (SVG) — sem limite de imagens. Melhor com DeepSeek.', '/logo cafeteria Grão de Ouro  ·  /logo fig gato ninja', async (ctx, a) => {
     if (!a) throw E('O que desenhar? Ex: */logo pet shop Patinhas, cores azul e amarelo*')
     const fig = /^fig\b/i.test(a), idea = a.replace(/^fig\s*/i, '')
-    const r = await st().text(c.ai, 'You are a world-class vector designer. Output ONLY one complete SVG (viewBox="0 0 512 512", width="512" height="512") — no markdown, no explanation. Modern flat/gradient style, bold shapes, centered, harmonious palette, soft shadows via gradients, rounded geometry. If the idea is a brand, make a logo mark plus the name in a clean font-family="Arial, Helvetica, sans-serif" (font-weight bold). Use <defs> gradients. No external images, no scripts, no filters except feGaussianBlur.', idea)
+    const r = await st().textRaw(c.ai, 'You are a world-class vector designer. Output ONLY one complete SVG (viewBox="0 0 512 512", width="512" height="512") — no markdown, no explanation. Modern flat/gradient style, bold shapes, centered, harmonious palette, soft shadows via gradients, rounded geometry. If the idea is a brand, make a logo mark plus the name in a clean font-family="Arial, Helvetica, sans-serif" (font-weight bold). Use <defs> gradients. No external images, no scripts, no filters except feGaussianBlur.', idea)
     let svg = (String(r).match(/<svg[\s\S]*<\/svg>/i) || [])[0]
     if (!svg) throw E('A IA não desenhou agora. Tente de novo.')
     svg = svg.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/\s(xlink:)?href="(?!#)[^"]*"/gi, '').replace(/\son\w+="[^"]*"/gi, '')

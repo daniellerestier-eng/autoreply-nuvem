@@ -37,6 +37,11 @@ export const STYLES = {
   sticker: 'a die-cut sticker illustration with a thick white border, vector style'
 }
 
+/** Markdown da IA -> formatacao do WhatsApp (*negrito*, _italico_, sem # de titulo). */
+export const waFmt = t => typeof t !== 'string' ? t : t
+  .replace(/\*\*(.+?)\*\*/g, '*$1*').replace(/__(.+?)__/g, '_$1_')
+  .replace(/^#{1,6}\s*(.+)$/gm, '*$1*').replace(/^\s*[-*]\s+/gm, '• ').replace(/\*\*/g, '*').replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim()
+
 export class Studio {
   constructor(getCfg, log) { this.getCfg = getCfg; this.log = log; this.free = new Free(() => this.m.hfToken || '', log) }
   /** Gratis primeiro; se falhar (ou se o dono colocou chave so de imagem), usa a chave paga. */
@@ -223,7 +228,8 @@ export class Studio {
   }
   /** Texto com a IA do dono ou a gratis. */
   /** Texto: chave da IA (se tiver) -> chave Gemini das imagens (se tiver) -> IA gratis. */
-  async text(ai, system, user) {
+  async text(ai, system, user) { return waFmt(await this.textRaw(ai, system, user)) }
+  async textRaw(ai, system, user) {
     if (ai.hasKey?.() || ai.isConfigured()) { try { const r = await ai.raw(system, user); if (r) return r.trim() } catch (e) { this.log?.warn('IA (chave) falhou: ' + e.message) } }
     if (this.m.deepseekKey && !(ai.hasKey?.() && this.ai.provider === 'deepseek')) {
       try { const r = await this.ds([{ role: 'system', content: system }, { role: 'user', content: String(user).slice(0, 100_000) }]); if (r) return r } catch (e) { this.log?.warn('DeepSeek falhou: ' + e.message) }

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AutoReply Nuvem</title>
-<meta name="claude:search" content="Página de apresentação do AutoReply Nuvem, um robô de atendimento para WhatsApp com enquetes e IA. Explica em três passos como criar um servidor privado com um clique, conectar o número e editar a conversa pelo navegador ou pelo app Android. Visual escuro verde-azulado com um celular mostrando uma conversa com enquete.">
+<meta name="claude:search" content="Página de apresentação do AutoReply Nuvem, um robô de atendimento para WhatsApp com enquetes, IA e comandos de figurinha. Explica em três passos como criar um servidor privado com um clique, conectar o número e editar a conversa pelo navegador ou pelo app Android. Visual escuro verde-azulado com um celular mostrando uma conversa com enquete.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -64,17 +64,22 @@ details{border-bottom:1px solid var(--line);padding:16px 0}summary{font-weight:8
 summary:after{content:"+";color:var(--acc);font-size:22px;line-height:1}details[open] summary:after{content:"–"}
 details p{color:var(--mut);margin:10px 0 0;max-width:62em}
 .note{border-left:4px solid var(--warn);padding:12px 16px;background:var(--bg2);border-radius:0 12px 12px 0;color:var(--ink);margin-top:22px}
+
+.cmds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.cmd{display:flex;gap:14px;align-items:baseline;padding:16px 18px;border-radius:16px;background:var(--bg2);border:1px solid var(--line)}
+.cmd code{font:800 15px ui-monospace,Menlo,monospace;color:#1fb873;white-space:nowrap}.cmd span{color:var(--mut)}
+@media(max-width:760px){.cmds{grid-template-columns:minmax(0,1fr)}.cmd{flex-direction:column;gap:4px}}
 footer{background:var(--deep);color:#9dbdb5;font-size:14px}
 @media(max-width:860px){.hgrid,.pgrid{grid-template-columns:minmax(0,1fr)}.steps,.feats{grid-template-columns:minmax(0,1fr)}.phone{width:min(320px,100%)}}
 @media(max-width:600px){nav a.l{display:none}.lead{font-size:17px}}
 </style></head><body>
 <header class="hero">
  <nav><div class="mark"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#04261a" stroke-width="2.4" stroke-linecap="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M9 10h.01M15 10h.01"/></svg></div><span class="brand">AutoReply Nuvem</span><span class="sp"></span>
-  <a class="l" href="#como">Como funciona</a><a class="l" href="#privacidade">Privacidade</a><a class="l" href="#duvidas">Dúvidas</a></nav>
+  <a class="l" href="#como">Como funciona</a><a class="l" href="#comandos">Comandos</a><a class="l" href="#privacidade">Privacidade</a><a class="l" href="#duvidas">Dúvidas</a></nav>
  <div class="band" style="padding-top:clamp(16px,3vw,40px)"><div class="in hgrid">
   <div>
    <h1>Seu WhatsApp atendendo sozinho, 24h, com o celular desligado.</h1>
-   <p class="lead">Boas-vindas, enquetes de verdade do WhatsApp, perguntas e IA. Você cria o <b>seu próprio servidor</b> com um clique: só você tem acesso às conversas e aos clientes.</p>
+   <p class="lead">Boas-vindas, enquetes de verdade do WhatsApp, IA, figurinhas com /fig e vários números. Você cria o <b>seu próprio servidor</b> com um clique: só você tem acesso às conversas e aos clientes.</p>
    <div class="cta"><a class="btn deploy" href="#" target="_blank" rel="noopener">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M6 9l6-6 6 6M5 21h14"/></svg>Criar meu servidor grátis</a>
     <a class="btn sec" href="#como" style="color:#e8f4f0;border-color:#2b5a52">Ver os 3 passos</a></div>
@@ -127,6 +132,25 @@ footer{background:var(--deep);color:#9dbdb5;font-size:14px}
   <div class="feat"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1fb873" stroke-width="2"><path d="M8 12l3 3 5-6"/><circle cx="12" cy="12" r="9"/></svg><h3>Teste antes</h3><p>Um simulador no painel mostra exatamente o que o cliente vai receber.</p></div>
   <div class="feat"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1fb873" stroke-width="2"><path d="M4 12v7h16v-7M12 3v12M7 8l5-5 5 5"/></svg><h3>Compartilhe com um código</h3><p>Copie um código e outra pessoa importa a mesma conversa, idêntica, em segundos.</p></div>
  </div>
+</div></section>
+
+<section class="band" id="comandos" style="padding-top:0"><div class="in">
+ <h2>Comandos que nenhum outro robô tem</h2><p style="color:var(--mut);margin:0 0 22px;max-width:44em">O cliente manda uma foto com <b>/fig</b> e recebe figurinha na hora. Funciona também em grupos.</p>
+ <div class="cmds">
+  <div class="cmd"><code>/fig</code><span>Foto, vídeo ou GIF vira figurinha, com texto de meme em cima e embaixo</span></div>
+  <div class="cmd"><code>/redonda</code><span>Figurinha cortada em círculo, parada ou animada</span></div>
+  <div class="cmd"><code>/semfundo</code><span>Tira o fundo da foto e devolve figurinha recortada</span></div>
+  <div class="cmd"><code>/imagem</code><span>Figurinha volta a ser foto ou vídeo</span></div>
+  <div class="cmd"><code>/anime /3d /pixel</code><span>A IA transforma a foto em anime, animação 3D, pixel art e mais 7 estilos</span></div>
+  <div class="cmd"><code>/editar</code><span>"Coloca um chapéu no cachorro": a IA edita a foto</span></div>
+  <div class="cmd"><code>/criar /meme</code><span>Imagens e memes criados do zero pela IA</span></div>
+  <div class="cmd"><code>/texto</code><span>Áudio vira texto</span></div>
+  <div class="cmd"><code>/resumo</code><span>Lê PDF ou print e resume, ou responde uma pergunta sobre ele</span></div>
+  <div class="cmd"><code>/falar</code><span>Texto vira áudio de voz natural</span></div>
+  <div class="cmd"><code>/clima /cep /cotacao</code><span>Previsão do tempo, endereço pelo CEP, dólar, euro e bitcoin</span></div>
+  <div class="cmd"><code>/status /robo</code><span>Só para você: resumo do dia, ligar e desligar o robô pelo WhatsApp</span></div>
+ </div>
+ <p style="color:var(--mut);margin-top:18px">E mais: <b>vários números de WhatsApp</b> no mesmo servidor, cada um com sua conversa.</p>
 </div></section>
 
 <section class="band" id="duvidas" style="padding-top:0"><div class="in" style="max-width:860px">

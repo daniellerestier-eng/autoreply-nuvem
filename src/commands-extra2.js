@@ -237,6 +237,10 @@ export function addExtra2(add, c) {
   })
 
   // ---------------------------------------------------------------- IA
+  add(['ver', 'analisar', 'descrever', 'oqueetem', 'olha'], 'IA', 'A IA olha a foto e descreve, ou responde sua pergunta sobre ela (DeepSeek/Gemini).', '/ver  ·  /ver quanto custa no total?  ·  /ver que planta é essa?', async (ctx, a) => {
+    const x = await c.need(ctx, ['image', 'sticker'], 'Mande uma *foto* com */ver sua pergunta*, ou responda uma foto com ele.')
+    await ctx.reply.text('👁️ ' + (await c.studio.see(x.buf, a) || 'Não consegui ver 😕'))
+  }, { heavy: true, ai: true })
   add(['receita', 'cozinhar', 'comida'], 'IA', 'Receita completa de qualquer prato.', '/receita bolo de cenoura', async (ctx, a) => {
     if (!a) throw E('Qual receita? Ex: */receita brigadeiro*')
     await ctx.reply.text('👩‍🍳 ' + (await ai('Você é um chef brasileiro. Dê a receita pedida: *título*, rendimento e tempo, *Ingredientes* (lista com •) e *Modo de preparo* (passos numerados curtos) e 1 dica. Formato WhatsApp, máx. 25 linhas.', a) || 'Sem receita agora 😕'))

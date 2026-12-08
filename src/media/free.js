@@ -15,7 +15,7 @@ const SPACES = {
 }
 const UA = { 'User-Agent': 'AutoReply-Nuvem/2' }
 
-const QUOTA = 'A IA grátis de texto atingiu o limite deste servidor por agora 😅 Tente mais tarde. Para IA sem limite, coloque uma chave grátis do Gemini no painel (menu IA).'
+const QUOTA = 'A IA grátis de texto atingiu o limite deste servidor por agora 😅 Tente mais tarde. Para IA sem limite, coloque uma chave da DeepSeek ou do Gemini (grátis) em Comandos.'
 class FreeError extends Error { constructor(m) { super(m); this.userMsg = m } }
 
 export class Free {

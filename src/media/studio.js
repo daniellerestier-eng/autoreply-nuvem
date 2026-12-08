@@ -55,6 +55,32 @@ export class Studio {
     if (a.apiKey && (a.provider === 'gemini' || a.provider === 'openai')) return { p: a.provider, key: a.apiKey }
     return null
   }
+  /** Chave DeepSeek: a do menu Comandos ou a da IA das conversas (se o provedor for DeepSeek). */
+  dsKey() { return this.m.deepseekKey || (this.ai.provider === 'deepseek' && this.ai.apiKey) || '' }
+  /** DeepSeek (texto e visao): modelo deepseek-flash, formato OpenAI. */
+  async ds(messages, ms = 60_000) {
+    const j = await json('https://api.deepseek.com/chat/completions', { model: this.m.deepseekModel || 'deepseek-flash', messages, stream: false }, { Authorization: `Bearer ${this.dsKey()}` }, ms)
+    return j.choices?.[0]?.message?.content?.trim() || ''
+  }
+  /** Ve uma imagem e responde (DeepSeek visao > Gemini/ChatGPT). */
+  async see(buf, question) {
+    const jpg = await sharp(buf, { animated: false }).rotate().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 88 }).toBuffer()
+    const q = question?.trim() || 'Descreva esta imagem em português do Brasil para WhatsApp: o que aparece, detalhes interessantes e, se tiver texto, transcreva. Máx. 10 linhas.'
+    if (this.dsKey()) {
+      try { return await this.ds([{ role: 'system', content: 'Responda sempre em português do Brasil, formato WhatsApp (*negrito*, listas com •), direto.' }, { role: 'user', content: [{ type: 'text', text: q }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + b64(jpg) } }] }]) }
+      catch (e) { this.log?.warn('DeepSeek visão falhou: ' + e.message); if (!this.cred()) throw e }
+    }
+    if (!this.cred()) throw Object.assign(new Error(), { userMsg: 'Para eu enxergar fotos, coloque uma chave da DeepSeek ou do Gemini (grátis) em Comandos. 😉' })
+    return this.read(jpg, 'image/jpeg', q)
+  }
+  /** Melhora o pedido de imagem (DeepSeek escreve um prompt em ingles detalhado). */
+  async betterPrompt(p, kind = 'image') {
+    if (!this.dsKey()) return p
+    try {
+      const r = await this.ds([{ role: 'system', content: kind === 'edit' ? 'Rewrite the user\'s photo-edit request as ONE clear English instruction for an image-editing model (max 40 words). Output only the instruction.' : 'Rewrite the user\'s idea as ONE vivid English prompt for a text-to-image model: subject, style, lighting, composition, quality (max 70 words). Keep any text to be written in the image in its original language, in quotes. Output only the prompt.' }, { role: 'user', content: p }], 20_000)
+      return r && r.length < 900 ? r.replace(/^["']|["']$/g, '') : p
+    } catch (e) { this.log?.warn('DeepSeek prompt: ' + e.message); return p }
+  }
   ready() { return true } // as gratis ja vem prontas
   hasKey() { return !!this.cred() }
   need() { const c = this.cred(); if (!c) throw new Error('Para usar a IA de imagem/voz, coloque uma chave do Gemini ou ChatGPT em Comandos.'); return c }
@@ -83,6 +109,7 @@ export class Studio {
   }
   /** Gera imagem a partir de texto. */
   async generate(prompt) {
+    prompt = await this.betterPrompt(prompt)
     return this.chain(() => this.free.generate(prompt), () => {
       const c = this.need()
       return c.p === 'openai' ? this.openaiImage(c.key, prompt) : this.geminiImage(c.key, [{ text: 'Generate an image: ' + prompt }])
@@ -91,6 +118,7 @@ export class Studio {
   /** Edita uma foto seguindo a instrucao. */
   async edit(buf, instruction) {
     const jpg = await sharp(buf).rotate().resize(1280, 1280, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#ffffff' }).jpeg({ quality: 90 }).toBuffer()
+    if (!/^Transform this photo/.test(instruction)) instruction = await this.betterPrompt(instruction, 'edit')
     return this.chain(() => this.free.edit(jpg, instruction), () => {
       const c = this.need()
       return c.p === 'openai' ? this.openaiImage(c.key, instruction, jpg) : this.geminiImage(c.key, [{ text: instruction }, { inline_data: { mime_type: 'image/jpeg', data: b64(jpg) } }])
@@ -128,17 +156,19 @@ export class Studio {
   async read(buf, mime, question) {
     const a = this.ai
     const c = this.cred() || (a.apiKey && a.enabled !== false ? { p: a.provider, key: a.apiKey } : null)
+    const ask = question?.trim()
+      ? `Responda em português do Brasil, de forma clara e curta (formato WhatsApp, use *negrito* e listas com •), com base no documento: ${question}`
+      : 'Resuma este documento em português do Brasil para WhatsApp: comece com 1 linha dizendo o que é, depois os pontos principais em tópicos com •, depois valores/datas/prazos importantes se houver. Use *negrito* com moderação. Máximo 1200 caracteres.'
+    if (mime.startsWith('image/') && this.dsKey()) return this.see(buf, ask)
     if (!c || c.p === 'deepseek') { // gratis: extrai o texto do PDF e resume com a IA gratis
       let txt = ''
       if (/^text\/|json|csv|xml/.test(mime)) txt = Buffer.from(buf).toString('utf8')
       else if (/pdf/.test(mime)) { const { extractText, getDocumentProxy } = await import('unpdf'); const pdf = await getDocumentProxy(new Uint8Array(buf)); txt = (await extractText(pdf, { mergePages: true })).text }
-      else throw Object.assign(new Error(), { userMsg: 'Para ler fotos e prints coloque uma chave do Gemini (grátis) na aba IA. PDF e texto eu já leio sem chave! 😉' })
+      else throw Object.assign(new Error(), { userMsg: 'Para ler fotos e prints coloque uma chave da DeepSeek ou do Gemini (grátis) em Comandos. PDF e texto eu já leio sem chave! 😉' })
       if (!txt.trim()) throw Object.assign(new Error(), { userMsg: 'Esse PDF não tem texto (parece escaneado). Para ler PDF escaneado coloque uma chave do Gemini na aba IA.' })
+      if (this.dsKey()) return this.ds([{ role: 'system', content: 'Você resume documentos para WhatsApp em português do Brasil.' }, { role: 'user', content: ask + '\n\nDOCUMENTO:\n' + txt.slice(0, 200_000) }], 90_000)
       return this.free.text('Você resume documentos para WhatsApp em português do Brasil.', ask + '\n\nDOCUMENTO:\n' + txt.slice(0, 11_000))
     }
-    const ask = question?.trim()
-      ? `Responda em português do Brasil, de forma clara e curta (formato WhatsApp, use *negrito* e listas com •), com base no documento: ${question}`
-      : 'Resuma este documento em português do Brasil para WhatsApp: comece com 1 linha dizendo o que é, depois os pontos principais em tópicos com •, depois valores/datas/prazos importantes se houver. Use *negrito* com moderação. Máximo 1200 caracteres.'
     const isText = /^text\/|json|csv|xml/.test(mime)
     if (c.p === 'gemini') {
       const part = isText ? { text: '\n\nDOCUMENTO:\n' + Buffer.from(buf).toString('utf8').slice(0, 200_000) } : { inline_data: { mime_type: mime, data: b64(buf) } }
@@ -166,6 +196,9 @@ export class Studio {
   /** Texto: chave da IA (se tiver) -> chave Gemini das imagens (se tiver) -> IA gratis. */
   async text(ai, system, user) {
     if (ai.hasKey?.() || ai.isConfigured()) { try { const r = await ai.raw(system, user); if (r) return r.trim() } catch (e) { this.log?.warn('IA (chave) falhou: ' + e.message) } }
+    if (this.m.deepseekKey && !(ai.hasKey?.() && this.ai.provider === 'deepseek')) {
+      try { const r = await this.ds([{ role: 'system', content: system }, { role: 'user', content: String(user).slice(0, 100_000) }]); if (r) return r } catch (e) { this.log?.warn('DeepSeek falhou: ' + e.message) }
+    }
     const gk = this.m.imageKey && (this.m.imageProvider || 'gemini') === 'gemini' ? this.m.imageKey : ''
     if (gk) {
       try {

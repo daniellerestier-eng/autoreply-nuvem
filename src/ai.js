@@ -1,7 +1,7 @@
 // IA (Gemini / ChatGPT / DeepSeek) com o mesmo treinamento do app.
 const ENDPOINTS = {
   openai: ['https://api.openai.com/v1/chat/completions', 'gpt-5-mini'],
-  deepseek: ['https://api.deepseek.com/chat/completions', 'deepseek-v4-flash']
+  deepseek: ['https://api.deepseek.com/chat/completions', 'deepseek-flash']
 }
 
 async function post(url, body, headers = {}) {

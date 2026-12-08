@@ -227,7 +227,7 @@ export function addExtra(add, c) {
   })
   add(['ocr', 'textoimagem', 'copiar'], 'Utilidades', 'Copia o texto escrito numa foto/print.', 'responda um print com /ocr', async ctx => {
     const x = await c.need(ctx, ['image', 'sticker', 'document'], 'Mande ou *responda um print/foto* com /ocr.')
-    if (c.studio.hasKey?.()) return ctx.reply.text('📝 ' + await c.studio.read(x.buf, x.kind === 'document' ? x.mime : 'image/jpeg', 'Transcreva TODO o texto da imagem exatamente como está, sem comentários.'))
+    if (c.studio.hasKey?.() || c.studio.dsKey?.()) return ctx.reply.text('📝 ' + await c.studio.read(x.buf, x.kind === 'document' ? x.mime : 'image/jpeg', 'Transcreva TODO o texto da imagem exatamente como está, sem comentários.'))
     const jpg = await sharp(x.buf).flatten({ background: '#fff' }).resize(1800, 1800, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer()
     const f = new FormData(); f.append('apikey', 'helloworld'); f.append('language', 'por'); f.append('OCREngine', '2'); f.append('base64Image', 'data:image/jpeg;base64,' + jpg.toString('base64'))
     const j = await (await fetch('https://api.ocr.space/parse/image', { method: 'POST', body: f, signal: AbortSignal.timeout(45000) })).json()

@@ -205,9 +205,21 @@ export class Commands {
     // ---------------------------------------------------------------- utilidades (APIs grátis)
     add(['clima', 'tempo', 'previsao'], 'Utilidades', 'Previsão do tempo de qualquer cidade.', '/clima Rio de Janeiro', async (ctx, a) => {
       const city = a || 'São Paulo'
-      const g = await (await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=pt&name=${encodeURIComponent(city)}`, { signal: AbortSignal.timeout(10000) })).json()
-      const p = g.results?.[0]; if (!p) throw Object.assign(new Error(), { userMsg: `Não achei a cidade "${city}".` })
-      const w = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=auto&forecast_days=3`, { signal: AbortSignal.timeout(10000) })).json()
+      const get = async u => { const r = await fetch(u, { signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'curl/8' } }); return r.json() }
+      // 1) Open-Meteo (melhor) 2) wttr.in de reserva quando a Open-Meteo bloqueia o IP do servidor
+      let p = null, w = null
+      try { p = (await get(`https://geocoding-api.open-meteo.com/v1/search?count=1&language=pt&name=${encodeURIComponent(city)}`)).results?.[0] || null } catch {}
+      if (p) try { w = await get(`https://api.open-meteo.com/v1/forecast?latitude=${p.latitude}&longitude=${p.longitude}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,relative_humidity_2m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&timezone=auto&forecast_days=3`); if (!w?.daily?.time) w = null } catch { w = null }
+      if (!w) {
+        const j = await get(`https://wttr.in/${p ? p.latitude + ',' + p.longitude : encodeURIComponent(city)}?format=j1&lang=pt`).catch(() => null)
+        const cc = j?.current_condition?.[0]
+        if (!cc) throw Object.assign(new Error(), { userMsg: p ? 'O serviço de clima não respondeu agora. Tente de novo em instantes.' : `Não achei a cidade "${city}".` })
+        const code = n => { n = +n; return n === 113 ? 0 : n === 116 ? 2 : n <= 122 ? 3 : [143, 248, 260].includes(n) ? 45 : [200, 386, 389, 392, 395].includes(n) ? 95 : [179, 227, 230, 323, 326, 329, 332, 335, 338, 368, 371].includes(n) ? 71 : [353, 356, 359].includes(n) ? 80 : 61 }
+        if (!p) { const na = j.nearest_area?.[0]; p = { name: na?.areaName?.[0]?.value || city, admin1: na?.region?.[0]?.value || '' } }
+        w = { current: { temperature_2m: +cc.temp_C, apparent_temperature: +cc.FeelsLikeC, weather_code: code(cc.weatherCode), wind_speed_10m: +cc.windspeedKmph, relative_humidity_2m: +cc.humidity },
+          daily: { time: j.weather.map(d => d.date), temperature_2m_min: j.weather.map(d => +d.mintempC), temperature_2m_max: j.weather.map(d => +d.maxtempC),
+            precipitation_probability_max: j.weather.map(d => Math.max(0, ...(d.hourly || []).map(h => +h.chanceofrain || 0))), weather_code: j.weather.map(d => code(d.hourly?.[4]?.weatherCode ?? 113)) } }
+      }
       const W = c => c === 0 ? '☀️ Céu limpo' : c <= 3 ? '⛅ Parcialmente nublado' : c <= 48 ? '🌫️ Neblina' : c <= 67 ? '🌧️ Chuva' : c <= 77 ? '❄️ Neve' : c <= 82 ? '🌦️ Pancadas de chuva' : '⛈️ Tempestade'
       const c = w.current, d = w.daily
       const days = d.time.map((t, i) => `• ${i === 0 ? 'Hoje' : i === 1 ? 'Amanhã' : new Date(t + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'long' })}: ${Math.round(d.temperature_2m_min[i])}° / ${Math.round(d.temperature_2m_max[i])}° · 💧${d.precipitation_probability_max[i] ?? 0}% · ${W(d.weather_code[i]).split(' ')[0]}`).join('\n')

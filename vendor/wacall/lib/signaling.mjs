@@ -250,7 +250,7 @@ export class SignalingBridge {
             }
         }
         // Non-encrypted signaling (accept, transport, terminate, etc.).
-        const routeTo = signalingTag !== "offer" && signalingTag !== "enc_rekey"
+        const routeTo = String(effectivePeerJid).endsWith("@call") ? String(effectivePeerJid) : signalingTag !== "offer" && signalingTag !== "enc_rekey"
             ? this.#toBareJid(effectivePeerJid)
             : this.#toCallDeviceJid(effectivePeerJid);
         await this.#sendCallStanza(routeTo, voipNode, signalingTag, effectivePeerJid, peerJid);
@@ -275,7 +275,7 @@ export class SignalingBridge {
                 vlog(`✅ [Signaling] Received server ACK for stanza <${signalingTag}> (type: ${ackNode.attrs?.type || "ok"})`);
                 const { encodeBinaryNode } = this.#baileys;
                 const ackPayload = Buffer.from(encodeBinaryNode(ackNode)).toString("base64");
-                const tcToken = await this.ensureTcToken(effectivePeerJid, callbackPeerJid);
+                const tcToken = String(effectivePeerJid).endsWith("@call") ? undefined : await this.ensureTcToken(effectivePeerJid, callbackPeerJid);
                 try {
                     this.#voip.handleSignalingAck({
                         payload: ackPayload,
@@ -367,6 +367,7 @@ export class SignalingBridge {
             : await this.ensureTcToken(routedPeerJid, callbackPeerJid);
         switch (usableNode.tag) {
             case "offer":
+                if (usableNode.attrs?.joinable && globalThis.__gstrat?.().skipFeed) { vlog("[Signaling] GRUPO: offer NAO enviada ao motor (estrategia entrar direto)"); setTimeout(() => { try { const g = globalThis.__gcall; g.cur = globalThis.__gstrat().k; g.pending = true; globalThis.__gsave?.(); const o = { ...g.offer, joinAndAccept: true }; vlog("[VoipClient] GRUPO join direto " + JSON.stringify(o)); vlog("[VoipClient] GRUPO join retornou " + this.#voip.joinOngoingCall(o)); } catch (e) { verr("join direto erro:", e?.message || e); } }, 300); break; }
                 vlog(`[Signaling] Feeding decrypted offer to WASM voip.handleSignalingOffer: peerJid="${routedPeerJid}", platform="${platform}", appVersion="${appVersion}"`);
                 voip.handleSignalingOffer({
                     payload: b64,
@@ -606,6 +607,7 @@ export class SignalingBridge {
         const peerJid = String(wasmPeerJid ?? "").trim();
         if (!peerJid || !callId)
             return peerJid;
+        if (peerJid.endsWith("@call")) return peerJid; // robo: chamada em grupo fala com o servidor da chamada
         return this.#remoteDevicePeerByCallId.get(callId) ?? peerJid;
     };
     #expandSignalSessionTargets = (jids) => [...new Set(jids.flatMap((jid) => {

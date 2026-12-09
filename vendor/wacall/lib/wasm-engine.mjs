@@ -455,6 +455,15 @@ export class WasmEngine {
             tcToken?.delete?.();
         }
     };
+    // robo: botao "Entrar" da chamada em grupo (mesma chamada do WhatsApp Web: joinOngoingCall)
+    joinOngoingCall = (o) => {
+        this.#ensureInitialized();
+        const y = this.#makeStringList(o.pn || []), C = this.#makeStringList(o.lid || []), b = this.#makeStringList(o.dev || []);
+        try {
+            return this.#instance.joinVoipOngoingCall(String(o.callId), String(o.creator || ""), String(o.peer || o.creator || ""), y, C, b, !!o.video, String(o.groupJid || ""), Number(o.tx || 0), false, "", false, "", o.joinAndAccept !== false, String(o.chatName || ""), Number(o.lobby || 0), false);
+        }
+        finally { y.delete(); C.delete(); b.delete(); }
+    };
     acceptCall = (isMicEnabled = true, isCameraEnabled = false) => {
         this.#ensureInitialized();
         this.#instance.acceptCall(isMicEnabled, isCameraEnabled);

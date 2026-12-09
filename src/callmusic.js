@@ -83,7 +83,7 @@ export class CallMusic {
           const t = a.map(x => x instanceof Error ? x.message : typeof x === 'object' ? JSON.stringify(x)?.slice(0, 400) : String(x)).join(' ').replace(/\s+/g, ' ')
           if (!this.ringTimer) { this.ringTimer = setInterval(() => { if (this.ringDirty) { this.ringDirty = 0; try { fs.writeFileSync(this.ringFile(), (this.ring || []).slice(-1500).join('\n')) } catch {} } }, 1500); this.ringTimer.unref?.() }
           this.ringDirty = 1
-          const r = (this.ring ||= []); r.push(new Date().toISOString().slice(11, 19) + (err ? ' ERR ' : ' ') + t.slice(0, 500)); if (r.length > 3000) r.splice(0, 500)
+          const r = (this.ring ||= []); r.push(new Date().toISOString().slice(11, 19) + (err ? ' ERR ' : ' ') + t.slice(0, /GRUPO/.test(t) ? 2500 : 500)); if (r.length > 3000) r.splice(0, 500)
           if (err || /OPENED|CLOSED|closed|failed|timeout|reject|terminate|accept|connected|ended|offer|exhausted|reconnect/i.test(t)) this.trace(t.slice(0, 170), true)
         }
         const { VoipClient } = await import('../vendor/wacall/lib/index.mjs')

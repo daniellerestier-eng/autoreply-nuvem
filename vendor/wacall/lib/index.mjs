@@ -65,12 +65,12 @@ export
 // robo: estrategias p/ chamada em GRUPO (rotaciona ate achar uma que conecta; estado salvo em disco)
 const GSTRAT = [
     { join: true, lobby: true, skipFeed: true, cam: true, after: 700, name: "lobby -> entrar com VIDEO (motor)" },
+    { join: true, lobby: true, skipFeed: true, cam: true, injectVideo: true, after: 1500, name: "lobby -> 1.5s -> VIDEO" },
     { join: true, lobby: true, skipFeed: true, injectVideo: true, after: 700, name: "lobby -> entrar + <video> injetado" },
-    { join: true, lobby: true, skipFeed: true, cam: true, injectVideo: true, waitIn: 5000, name: "lobby -> espera -> VIDEO" },
-    { join: true, lobby: true, skipFeed: true, waitIn: 6000, name: "lobby -> espera -> audio" },
+    { join: true, lobby: true, skipFeed: true, cam: true, waitIn: 5000, name: "lobby -> espera -> VIDEO" },
 ];
 import { readFileSync as __rf, writeFileSync as __wf } from "node:fs";
-const __gf = (process.env.DATA_DIR || "/tmp") + "/gcall5.json";
+const __gf = (process.env.DATA_DIR || "/tmp") + "/gcall6.json";
 const gsave = () => { try { const g = globalThis.__gcall; __wf(__gf, JSON.stringify({ i: g.i, ok: g.ok, pending: g.pending, cur: g.cur, hist: g.hist })); } catch { } };
 globalThis.__gcall = globalThis.__gcall || (() => {
     let g = { i: 0, ok: null, hist: [] };
@@ -516,6 +516,7 @@ export class VoipClient extends EventEmitter {
             if (this.#activeCall && this.#activeCall.callId === String(voipChild.attrs["call-id"] ?? voipChild.attrs.call_id ?? "")) return; // robo: oferta repetida da mesma chamada
             globalThis.__gcall.group = !!(voipChild.attrs["group-jid"] || voipChild.attrs.joinable);
             globalThis.__gcallEnd = (id) => this.#gTimeout(id);
+            globalThis.__onGroupRoster = (tag, n) => this.#groupRoster(tag, n);
             if (globalThis.__gcall.group) { try { globalThis.__gcall.offer = parseGroupOffer(voipChild, this.#sock?.authState?.creds?.me?.lid); } catch (e) { verr("parseGroupOffer", e?.message); } }
             if (voipChild.attrs["group-jid"] || voipChild.attrs.joinable) vlog(`[VoipClient] offer de GRUPO ${voipChild.attrs["group-jid"] || ""} accept`);
             const incomingCallId = String(voipChild.attrs["call-id"] ?? voipChild.attrs.call_id ?? "");
@@ -562,9 +563,27 @@ export class VoipClient extends EventEmitter {
             verr("[VoipClient] Error inspecting incoming call:", err);
         }
     };
+    // robo: acompanha quem esta conectado (group_update do servidor). Se so sobrar o robo -> desliga.
+    #groupRoster = (tag, n) => {
+        const c = this.#activeCall;
+        if (!c || String(n?.attrs?.["call-id"] || "") !== c.callId) return;
+        if (tag === "terminate" && /group_call_ended/.test(String(n.attrs.reason || ""))) { vlog("[VoipClient] GRUPO: chamada encerrada (group_call_ended)"); return c.end(); }
+        if (tag !== "group_update") return;
+        c._gotUpdate = true;
+        if (!c._audioKick) c._audioKick = setTimeout(() => { if (this.#activeCall === c && !c._wasActive) { vlog("[VoipClient] GRUPO: forcando inicio do audio (motor nao marcou Active)"); c._wasActive = true; this.#handleAudioCaptureStart(); } }, 4000);
+        const gi = (n.content || []).find((x) => x?.tag === "group_info");
+        if (!Array.isArray(gi?.content)) return;
+        const self = String(this.#sock?.authState?.creds?.me?.lid || "").split(/[:@]/)[0];
+        const users = gi.content.filter((x) => x?.tag === "user");
+        if (!users.length) return;
+        const others = users.filter((u) => String(u.attrs.jid || "").split(/[:@]/)[0] !== self && String(u.attrs.state || "") === "connected");
+        vlog(`[VoipClient] GRUPO roster: ${users.map((u) => String(u.attrs.jid).split("@")[0] + "=" + (u.attrs.state || "?")).join(" ")} | outros conectados: ${others.length}`);
+        clearTimeout(c._aloneT);
+        if (others.length === 0) c._aloneT = setTimeout(() => { if (this.#activeCall === c) { vlog("[VoipClient] GRUPO: so o robo na chamada -> desligando"); c.end(); } }, 4000);
+    };
     #gTimeout = (callId) => {
         const c = this.#activeCall;
-        if (!c || c.callId !== callId || c._wasActive) return;
+        if (!c || c.callId !== callId || c._wasActive || c._gotUpdate) return;
         vlog("[VoipClient] GRUPO: 60s sem conectar, desistindo");
         this.#activeCall = null; c._forceEnd("timeout grupo"); this.#handleAudioCaptureStop();
         try { this.#engine?.endCall(0, true); } catch { }

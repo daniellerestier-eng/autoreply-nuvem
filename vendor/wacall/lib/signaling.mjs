@@ -195,6 +195,9 @@ export class SignalingBridge {
             voipNode = await decodeBinaryNode(rawPayload);
         }
         const signalingTag = String(voipNode.tag);
+        const g0 = globalThis.__gcall;
+        const lidFix = (j) => { const m = String(j).match(/^(\d+)(:\d+)?@s\.whatsapp\.net$/); if (g0?.group && m && (g0.offer?.lid || []).concat(g0.offer?.creator || []).some((x) => String(x).startsWith(m[1] + "@") || String(x).startsWith(m[1] + ":"))) return `${m[1]}${m[2] || ""}@lid`; return j; };
+        if (g0?.group) { const pj = lidFix(peerJid); if (pj !== peerJid) { vlog(`[Signaling] GRUPO: destino ${peerJid} corrigido para ${pj}`); peerJid = pj; } const walk = (nd) => { if (!nd || typeof nd !== "object") return; for (const k of Object.keys(nd.attrs || {})) { const f = lidFix(nd.attrs[k]); if (f !== nd.attrs[k]) nd.attrs[k] = f; } if (Array.isArray(nd.content)) nd.content.forEach(walk); }; walk(voipNode); }
         const effectivePeerJid = this.#resolveOutboundPeerJid(callId, peerJid);
         vlog(`[Signaling] Preparing outbound stanza <${signalingTag}> to ${effectivePeerJid} (callId: ${callId})`);
         if (signalingTag === "offer" && !voipNode.attrs["call-creator"]) {
@@ -309,7 +312,7 @@ export class SignalingBridge {
         if (!voipChild)
             return;
         const incomingCallId = String(voipChild.attrs["call-id"] ?? voipChild.attrs.call_id ?? "");
-        if (globalThis.__gcall?.group && voipChild.tag !== "offer") { const dump = (n, d) => Array.isArray(n?.content) ? n.content.map((c) => `${" ".repeat(d)}<${c.tag} ${JSON.stringify(c.attrs || {})}${c.content instanceof Uint8Array ? " " + c.content.length + "b" : ""}>\n` + dump(c, d + 1)).join("") : ""; vlog(`[Signaling] GRUPO entrada <${voipChild.tag}> node=${JSON.stringify(node.attrs)} attrs=${JSON.stringify(voipChild.attrs)}\n${dump(voipChild, 1)}`); try { globalThis.__onGroupIn?.(voipChild.tag, voipChild); } catch { } if (voipChild.tag === "terminate" && globalThis.__gcall.joining === incomingCallId) { vlog("[Signaling] GRUPO: terminate NAO repassado ao motor durante a entrada"); return; } }
+        if (globalThis.__gcall?.group && voipChild.tag !== "offer") { const dump = (n, d) => Array.isArray(n?.content) ? n.content.map((c) => `${" ".repeat(d)}<${c.tag} ${JSON.stringify(c.attrs || {})}${c.content instanceof Uint8Array ? " " + c.content.length + "b" : ""}>\n` + dump(c, d + 1)).join("") : ""; vlog(`[Signaling] GRUPO entrada <${voipChild.tag}> node=${JSON.stringify(node.attrs)} attrs=${JSON.stringify(voipChild.attrs)}\n${dump(voipChild, 1)}`); try { globalThis.__onGroupIn?.(voipChild.tag, voipChild); } catch { } try { globalThis.__onGroupRoster?.(voipChild.tag, voipChild, node); } catch (e) { verr("roster", e?.message); } if (voipChild.tag === "terminate" && globalThis.__gcall.joining === incomingCallId) { vlog("[Signaling] GRUPO: terminate NAO repassado ao motor durante a entrada"); return; } }
         if (voipChild.tag === "offer") {
             vlog(`[Signaling] Inbound <offer> attrs:`, JSON.stringify(voipChild.attrs));
             if (Array.isArray(voipChild.content)) {
@@ -338,6 +341,13 @@ export class SignalingBridge {
         let usableNode = voipChild;
         if (getBinaryNodeChild(voipChild, "enc")) {
             usableNode = await this.#maybeDecryptEnc(voipChild, senderDeviceJid);
+        }
+        if (globalThis.__gcall?.group && usableNode.tag !== "offer") {
+            // robo: em grupo o motor le "X@lid" como "X@s.whatsapp.net" -> forca formato de aparelho "X:0@lid" (igual a normalizacao da offer)
+            let n = 0;
+            const fix = (nd) => { if (!nd || typeof nd !== "object") return; for (const k of Object.keys(nd.attrs || {})) { const v = String(nd.attrs[k]); if (/^\d+@lid$/.test(v)) { nd.attrs[k] = v.replace("@lid", ":0@lid"); n++; } } if (Array.isArray(nd.content)) nd.content.forEach(fix); };
+            fix(usableNode);
+            if (n) vlog(`[Signaling] GRUPO: ${n} jid(s) @lid normalizados em <${usableNode.tag}>`);
         }
         if (usableNode.tag === "offer") {
             const creator = String(usableNode.attrs["call-creator"] ?? "");

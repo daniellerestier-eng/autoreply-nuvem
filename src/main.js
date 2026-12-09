@@ -1,4 +1,5 @@
 // AutoReply Nuvem - responde no WhatsApp 24h, sem o celular ligado.
+import './live.js' // primeiro: atualizacao rapida no Render
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -17,7 +18,7 @@ import { startHttp } from './server.js'
 import { openKv } from './kv.js'
 import { makeMigrate, importInto } from './migrate.js'
 
-const VERSION = '3.7.1'
+const VERSION = '3.8.0'
 const DATA = path.resolve(process.env.DATA_DIR || './data')
 fs.mkdirSync(DATA, { recursive: true })
 const log = makeLog()

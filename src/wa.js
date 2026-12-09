@@ -269,6 +269,7 @@ export class WhatsApp {
    * Se a conversa andou muito (a mensagem subiu), apaga e reenvia embaixo. Edicoes sao agrupadas (minimo 700 ms).
    */
   liveMsg(jid, quoted) {
+    this.seqs ||= new Map()
     let key = null, at = 0, sentAt = 0, last = '', pending = null, busy = Promise.resolve(), gone = false
     const send = async t => { const r = await this.sock.sendMessage(jid, { text: t }, quoted ? { quoted } : {}); if (r?.key?.id) this.remember(r.key.id); this.bump(jid); key = r?.key; at = this.seqs.get(jid) || 0; sentAt = Date.now() }
     const flush = async () => {

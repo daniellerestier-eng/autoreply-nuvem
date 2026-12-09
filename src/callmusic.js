@@ -12,7 +12,7 @@ const run = (exe, args, ms = 120_000, okCodes = [0]) => new Promise((ok, no) => 
   const t = setTimeout(() => { p.kill('SIGKILL'); no(new Error('demorou demais')) }, ms)
   p.stdout.on('data', d => { out += d }); p.stderr.on('data', d => { err += d; if (err.length > 8000) err = err.slice(-4000) })
   p.on('error', e => { clearTimeout(t); no(e) })
-  p.on('close', code => { clearTimeout(t); okCodes.includes(code) && out.trim() ? ok(out) : code === 0 ? ok(out) : no(new Error(err.trim().split('\n').pop() || 'falhou (' + code + ')')) })
+  p.on('close', code => { clearTimeout(t); okCodes.includes(code) && out.trim() ? ok(out) : code === 0 ? ok(out) : no(Object.assign(new Error(err.trim().split('\n').pop() || 'falhou (' + code + ')'), { full: err })) })
 })
 
 export class CallMusic {
@@ -95,6 +95,7 @@ export class CallMusic {
   async enable(sock) { this.st.on = true; this.st.crashed = 0; this.save(); await this.attach(sock) }
   disable() { this.st.on = false; this.save(); this.end() }
   onCall(call) {
+    const cid = call.callId || ''; if (cid && this.lastCid === cid) return; this.lastCid = cid
     const peer = (call.peerJid || '').split('@')[0].split(':')[0]
     if (!this.st.on) { try { call.reject() } catch {} return }
     const t = this.track()
@@ -121,25 +122,26 @@ export class CallMusic {
   /** converte qualquer audio para o formato da ligacao (wav mono 16 kHz, ate 12 min) */
   async toWav(input, name) {
     const out = path.join(this.dir, name + '.wav')
-    await run(await this.ffmpegBin(), ['-y', '-hide_banner', '-loglevel', 'error', '-i', input, '-t', '720', '-vn', '-af', 'loudnorm=I=-16:TP=-1.5', '-ac', '1', '-ar', '16000', out, '-f', 'f32le', '-ac', '1', '-ar', '16000', out + '.16000x1.f32'], 180_000) // .f32: o motor toca direto do disco
+    await run(await this.ffmpegBin(), ['-y', '-hide_banner', '-loglevel', 'error', '-i', input, '-t', '720', '-vn', '-af', 'dynaudnorm=f=200:g=11', '-ac', '1', '-ar', '16000', out, '-f', 'f32le', '-ac', '1', '-ar', '16000', out + '.16000x1.f32'], 180_000) // .f32: o motor toca direto do disco
     return out
   }
   async download(target, id, onTitle = () => {}) {
     const exe = await this.ytdlp(), tmpl = path.join(this.dir, id + '.%(ext)s')
-    const info = JSON.parse((await run(exe, ['--no-playlist', '--no-warnings', '-f', 'bestaudio/best', '--match-filter', /^https?:/i.test(target) ? 'duration < 1200' : 'duration > 70 & duration < 1200', '--max-filesize', '60M', '-o', tmpl, '--print-json', '--no-simulate', '--extractor-retries', '2', '--socket-timeout', '20', '--max-downloads', '1', '--ignore-errors', target], 300_000, [0, 1, 101])).trim().split('\n').pop())
+    const info = JSON.parse((await run(exe, ['--no-playlist', '--no-warnings', '-f', 'bestaudio/best', '--match-filter', /^https?:/i.test(target) ? 'duration < 1200' : "duration > 70 & duration < 1200 & title !~= '(?i)(slowed|sped.?up|speed.?up|nightcore|8d|reverb|karaok|instrumental|bass.?boost)'", '-N', '8', '--max-filesize', '60M', '-o', tmpl, '--print-json', '--no-simulate', '--extractor-retries', '2', '--socket-timeout', '20', '--max-downloads', '1', '--ignore-errors', target], 300_000, [0, 1, 101])).trim().split('\n').pop())
     const raw = fs.readdirSync(this.dir).find(f => f.startsWith(id + '.') && !f.endsWith('.wav')); if (!raw) throw new Error('não baixou')
     onTitle(info.title); await this.toWav(path.join(this.dir, raw), id); fs.unlinkSync(path.join(this.dir, raw)); return info
   }
   /** busca por nome ou link no YouTube; se falhar, SoundCloud; se falhar, previa de 30 s da Deezer */
   async find(q, onStep = () => {}) {
     const id = 't' + Date.now(), isUrl = /^https?:\/\//i.test(q), errs = []
-    const tries = isUrl ? [['link', q]] : [['YouTube', 'ytsearch1:' + q], ['SoundCloud', 'scsearch6:' + q]]
+    const ytOff = Date.now() - (this.st.ytBlocked || 0) < 6 * 3600e3
+    const tries = isUrl ? [['link', q]] : [...(ytOff ? [] : [['YouTube', 'ytsearch1:' + q]]), ['SoundCloud', 'scsearch6:' + q]]
     for (const [src, target] of tries) {
       try {
         onStep(`🔎 Procurando no ${src}...`)
         const info = await this.download(target, id, n => onStep(`🎚️ Preparando "${n}"...`))
         return { id, title: info.title, by: info.uploader || info.channel || '', secs: Math.round(info.duration || 0), src: isUrl ? (info.extractor_key || 'link') : src, url: info.webpage_url || '', ref: info.webpage_url || target }
-      } catch (e) { errs.push(`${src}: ${e.message.slice(0, 120)}`); this.log.warn(`📞 ${src}: ${e.message.slice(0, 200)}`) }
+      } catch (e) { if (src === 'YouTube' && /not a bot|Sign in|confirm/i.test(e.full || e.message)) { this.st.ytBlocked = Date.now(); this.save() } errs.push(`${src}: ${e.message.slice(0, 120)}`); this.log.warn(`📞 ${src}: ${e.message.slice(0, 200)}`) }
     }
     // reserva: previa da Deezer (30 s, repete na ligacao)
     onStep('🔎 Procurando na Deezer...')

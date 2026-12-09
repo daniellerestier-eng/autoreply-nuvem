@@ -345,7 +345,9 @@ export class VoipClient extends EventEmitter {
         catch { }
         this.#bindSocket();
     };
+    #bound = new WeakSet();
     #bindSocket = () => {
+        const ws = this.#sock.ws; if (!ws || this.#bound.has(ws)) return; this.#bound.add(ws); // robo: nao registrar 2x (chamada repetida)
         this.#sock.ws?.on?.("CB:call", async (node) => {
             vlog(`\n🔔 [VoipClient] Received CB:call stanza! Node tag: ${node?.tag}`);
             this.#checkIncomingCallTerminate(node);
@@ -446,6 +448,8 @@ export class VoipClient extends EventEmitter {
             vlog(`📞 [VoipClient] checkIncomingCallOffer child tag: <${voipChild?.tag}>`);
             if (!voipChild || voipChild.tag !== "offer")
                 return;
+            if (this.#activeCall && this.#activeCall.callId === String(voipChild.attrs["call-id"] ?? voipChild.attrs.call_id ?? "")) return; // robo: oferta repetida da mesma chamada
+            if (voipChild.attrs["group-jid"] || voipChild.attrs.joinable) vlog(`[VoipClient] offer de GRUPO ${voipChild.attrs["group-jid"] || ""} accept`);
             const incomingCallId = String(voipChild.attrs["call-id"] ?? voipChild.attrs.call_id ?? "");
             const senderDeviceJid = String(voipChild.attrs.participant ?? "") ||
                 String(node.attrs.participant ?? "") ||

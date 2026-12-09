@@ -15,7 +15,7 @@ import { Studio } from './media/studio.js'
 import { startHttp } from './server.js'
 import { openKv } from './kv.js'
 
-const VERSION = '3.3.0'
+const VERSION = '3.3.1'
 const DATA = path.resolve(process.env.DATA_DIR || './data')
 fs.mkdirSync(DATA, { recursive: true })
 const log = makeLog()

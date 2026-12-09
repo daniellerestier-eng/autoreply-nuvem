@@ -75,6 +75,7 @@ export function startHttp({ port, getToken, claim, wa, lines, cfg, db, engine, c
     'POST /api/lines/remove': async b => { await lines.remove(b.id); return { ok: true } },
     'POST /api/lines/update': async b => { lines.rename(b.id, b.name, b.enabled); return { ok: true } },
     'GET /api/commands': () => ({ ok: true, commands: commands.catalog(), menu: commands.menu({ isAdmin: true }) }),
+    'POST /api/live-test': async b => ({ ok: true, ...(await line(b.line).liveTest(b.to)) }),
     'POST /api/media-test': async b => {
       const r = await fakeRun(String(b.text || ''), fileOf(b))
       if (!r) return { ok: false, error: 'Isso não é um comando. Comece com / (ex: /fig)' }

@@ -92,7 +92,7 @@ export function addGames(add, c) {
     if (explicit) await ctx.reply.text(pick(['❌ Errou!', '❌ Não é isso...', '❌ Quase... ou não 😅', '❌ Tente de novo!']))
     return explicit
   }
-  c.gameAnswer = async ctx => { const t = String(ctx.text || '').trim(); if (!t || t.length > 60 || /^[/!.#]/.test(t)) return false; try { return await tryAnswer(ctx, t, false) } catch (e) { c.log?.warn('jogo: ' + e.message); return false } }
+  c.gameAnswer = async ctx => { const t = String(ctx.text || '').trim(); if (!t || t.length > 60 || /^[/!.#]/.test(t)) return false; try { const ok = await tryAnswer(ctx, t, false); if (ok) c.log?.info(`🎮 jogada de ${ctx.name || ctx.chatKey}: ${t.slice(0, 20)}`); return ok } catch (e) { c.log?.warn('jogo: ' + e.message); return false } }
   const mc = (q, opts, right, extra) => { const o = shuffle(opts.map((t, i) => ({ t, ok: i === right }))), k = o.findIndex(x => x.ok); return { text: `${q}\n\n${o.map((x, i) => `*${L[i]})* ${x.t}`).join(NL)}`, ans: [L[k], o[k].t], show: `${L[k]}) ${o[k].t}`, check: g => { const n = clean(g); return n === L[k].toLowerCase() || near(g, o[k].t) }, extra } }
 
   // ---------------------------------------------------------------- comandos gerais

@@ -245,7 +245,9 @@ export class WhatsApp {
     const chatKey = this.chatKeyOf(msg.key)
     const text = this.textOf(msg)
     // Comando do dono: funciona em QUALQUER conversa (amigo, grupo, você mesmo) e a resposta aparece ali.
-    if (media.enabled !== false && media.ownerCommands !== false && /^[/!.#]\s*[a-z0-9]/i.test(text.trim())) {
+    this.bump(jid)
+    const ownGame = !!text && text.length <= 60 && !/^[/!.#]/.test(text.trim()) && !!globalThis.__gameOpen?.(chatKey) // dono respondendo um jogo
+    if (media.enabled !== false && (ownGame || (media.ownerCommands !== false && /^[/!.#]\s*[a-z0-9]/i.test(text.trim())))) {
       const md = this.mediaOf(msg)
       const ctx = this.cmdCtx(msg, { chatKey, jid, text, md, phone: (this.me?.id || '').split('@')[0], group })
       ctx.owner = true; ctx.isAdmin = true; ctx.inFlow = false; ctx.name = this.me?.name || ctx.name
@@ -274,7 +276,7 @@ export class WhatsApp {
       const moved = (this.seqs.get(jid) || 0) - at > 4, old = Date.now() - sentAt > 14 * 60e3
       if (!key) return send(t)
       if (moved || old) { const k = key; await send(t); this.sock.sendMessage(jid, { delete: k }).catch(() => {}); return }
-      try { await this.sock.sendMessage(jid, { text: t, edit: key }) } catch { await send(t) }
+      try { await this.sock.sendMessage(jid, { text: t, edit: key }) } catch (e) { this.log.warn('editar mensagem falhou: ' + e.message); await send(t) }
     }
     const h = {
       update: t => { pending = String(t); busy = busy.then(async () => { await flush().catch(e => this.log.warn('ao vivo: ' + e.message)); await new Promise(r => setTimeout(r, 700)) }); return busy },
@@ -282,6 +284,13 @@ export class WhatsApp {
       get key() { return key }
     }
     return h
+  }
+
+  /** teste real de edicao: manda numa conversa, edita 3 vezes e apaga */
+  async liveTest(to) {
+    const jid = to ? (to.includes('@') ? to : to.replace(/\D/g, '') + '@s.whatsapp.net') : (this.me?.id || '').replace(/:\d+@/, '@'), h = this.liveMsg(jid), steps = []
+    for (const t of ['🔧 Teste de edição 1/3', '🔧 Teste de edição 2/3 ▰▰▱', '✅ Edição funcionando! 3/3']) { await h.update(t); steps.push({ t, key: h.key?.id }) }
+    await new Promise(r => setTimeout(r, 4000)); await h.remove(); return { jid, steps }
   }
 
   /** Contexto de um comando: dados da mensagem + como responder. */

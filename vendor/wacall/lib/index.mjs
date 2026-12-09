@@ -61,7 +61,25 @@ const isCallReceiptNode = (node) => {
     return !!(child?.attrs?.["call-id"] || child?.attrs?.call_id);
 };
 /** A live or recently-ended call. */
-export class ActiveCall extends EventEmitter {
+export 
+// robo: estrategias de accept p/ chamada em GRUPO (rotaciona ate achar uma que conecta)
+const GSTRAT = [
+    { cam: true, delay: 0, name: "cam-on" },
+    { cam: true, delay: 2500, name: "cam-on+espera" },
+    { cam: false, delay: 2500, name: "audio+espera" },
+    { cam: false, delay: 0, name: "audio" },
+];
+globalThis.__gcall = globalThis.__gcall || { i: 0, ok: null };
+function doAccept(engine, callId) {
+    const g = globalThis.__gcall;
+    if (!g.group) { engine.acceptCall(true, false); return; }
+    const st = g.ok != null ? GSTRAT[g.ok] : GSTRAT[g.i % GSTRAT.length];
+    g.cur = GSTRAT.indexOf(st); g.callId = callId;
+    vlog(`[VoipClient] GRUPO accept estrategia #${g.cur} ${st.name}`);
+    const go = () => { try { engine.acceptCall(true, st.cam); } catch (e) { verr("[ActiveCall] acceptCall grupo erro:", e?.message || e); } };
+    st.delay ? setTimeout(go, st.delay) : go();
+}
+class ActiveCall extends EventEmitter {
     callId;
     engine;
     #state = CallState.Idle;
@@ -95,7 +113,7 @@ export class ActiveCall extends EventEmitter {
         if (this.#state >= CallState.ReceivedCall) {
             vlog(`[ActiveCall] Accepting call ${this.callId} immediately (WASM state: ${this.#state})...`);
             try {
-                this.engine.acceptCall(true, false);
+                doAccept(this.engine, this.callId);
             }
             catch (err) {
                 verr("[ActiveCall] acceptCall error:", err?.message || err);
@@ -144,7 +162,7 @@ export class ActiveCall extends EventEmitter {
                 this._shouldAutoAccept = false;
                 vlog(`[ActiveCall] WASM reached ReceivedCall (state 3) for call ${this.callId}. Executing queued accept now!`);
                 try {
-                    this.engine.acceptCall(true, false);
+                    doAccept(this.engine, this.callId);
                 }
                 catch (err) {
                     verr("[ActiveCall] Delayed acceptCall error:", err?.message || err);
@@ -449,6 +467,7 @@ export class VoipClient extends EventEmitter {
             if (!voipChild || voipChild.tag !== "offer")
                 return;
             if (this.#activeCall && this.#activeCall.callId === String(voipChild.attrs["call-id"] ?? voipChild.attrs.call_id ?? "")) return; // robo: oferta repetida da mesma chamada
+            globalThis.__gcall.group = !!(voipChild.attrs["group-jid"] || voipChild.attrs.joinable);
             if (voipChild.attrs["group-jid"] || voipChild.attrs.joinable) vlog(`[VoipClient] offer de GRUPO ${voipChild.attrs["group-jid"] || ""} accept`);
             const incomingCallId = String(voipChild.attrs["call-id"] ?? voipChild.attrs.call_id ?? "");
             const senderDeviceJid = String(voipChild.attrs.participant ?? "") ||
@@ -522,12 +541,20 @@ export class VoipClient extends EventEmitter {
                 const callState = Number(info.call_state ?? info.callState ?? 0);
                 vlog(`[VoipClient] WASM Call State transitioned to: ${callState}`);
                 this.#activeCall?._updateState(callState);
+                const g = globalThis.__gcall;
+                if (callState === 6 && g.group && g.ok == null) { g.ok = g.cur; vlog(`[VoipClient] GRUPO estrategia #${g.cur} FUNCIONOU, travada`); }
                 if (callState === 6) { // CallState.Active
                     vlog("[VoipClient] Call reached Active state (6). Starting audio streamer...");
                     this.#handleAudioCaptureStart();
                 }
             }
             catch { }
+        }
+        else if (eventType === 92 && globalThis.__gcall.group) {
+            const g = globalThis.__gcall;
+            if (g.ok === g.cur) g.ok = null;
+            g.i = (g.cur ?? g.i) + 1;
+            vlog(`[VoipClient] GRUPO estrategia #${g.cur} falhou, proxima chamada usa #${g.i % 4}`);
         }
         else if (eventType === 156 && eventData) {
             try {

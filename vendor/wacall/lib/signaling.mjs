@@ -306,6 +306,7 @@ export class SignalingBridge {
                 for (const child of voipChild.content) {
                     if (child && typeof child === "object") {
                         vlog(`[Signaling]   <${child.tag}>: attrs=${JSON.stringify(child.attrs || {})}`, child.content instanceof Uint8Array ? `(${child.content.length} bytes)` : "");
+                        if (child.tag === "relay" || child.tag === "group_info") { const dump = (n, d) => Array.isArray(n?.content) ? n.content.map((c) => `${" ".repeat(d)}<${c.tag} ${JSON.stringify(c.attrs || {})}${c.content instanceof Uint8Array ? " " + c.content.length + "b" : ""}>\n` + dump(c, d + 1)).join("") : ""; vlog(`[Signaling] dump <${child.tag}>:\n` + dump(child, 1)); }
                     }
                 }
             }

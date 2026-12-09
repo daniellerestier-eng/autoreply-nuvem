@@ -106,7 +106,7 @@ export class CallMusic {
     this.trace(`ligação de ${peer}: atendendo com ${t ? '"' + t.title + '"' : 'silêncio'}`)
     this.call = call; this.peer = peer; this.st.inCall = Date.now(); this.save()
     for (const ev of ['ringing', 'connected']) try { call.on(ev, x => this.trace(`chamada ${ev}${x != null ? ': ' + String(x?.message || x?.state || x).slice(0, 80) : ''}`)) } catch {}
-    call.on('ended', r => { const g = globalThis.__gcall; if (g?.group && g.pending) { g.pending = false; g.hist = [...(g.hist || []), `#${g.cur} nao conectou`].slice(-20); g.i = (g.cur ?? 0) + 1; globalThis.__gsave?.() } this.trace(`ligação com ${peer} terminou (${r || 'fim'})`); if (this.call === call) this.call = null; this.st.inCall = 0; this.save() })
+    call.on('ended', r => { const g = globalThis.__gcall; if (g?.group && g.pending) { g.pending = false; g.hist = [...(g.hist || []), `#${g.cur} terminou`].slice(-20); globalThis.__gsave?.() } this.trace(`ligação com ${peer} terminou (${r || 'fim'})`); if (this.call === call) this.call = null; this.st.inCall = 0; this.save() })
     setTimeout(async () => { try { await call.accept(t?.file || 'silence'); this.trace('atendida') } catch (e) { this.trace('erro ao atender: ' + e.message) } }, 150)
   }
   end() { try { this.call?.end() } catch {} this.call = null }

@@ -70,7 +70,7 @@ const GSTRAT = [
     { join: true, lobby: true, skipFeed: true, cam: true, waitIn: 5000, name: "lobby -> espera -> VIDEO" },
 ];
 import { readFileSync as __rf, writeFileSync as __wf } from "node:fs";
-const __gf = (process.env.DATA_DIR || "/tmp") + "/gcall6.json";
+const __gf = (process.env.DATA_DIR || "/tmp") + "/gcall7.json";
 const gsave = () => { try { const g = globalThis.__gcall; __wf(__gf, JSON.stringify({ i: g.i, ok: g.ok, pending: g.pending, cur: g.cur, hist: g.hist })); } catch { } };
 globalThis.__gcall = globalThis.__gcall || (() => {
     let g = { i: 0, ok: null, hist: [] };

@@ -342,8 +342,8 @@ export class SignalingBridge {
         if (getBinaryNodeChild(voipChild, "enc")) {
             usableNode = await this.#maybeDecryptEnc(voipChild, senderDeviceJid);
         }
-        if (globalThis.__gcall?.group && usableNode.tag !== "offer") {
-            // robo: em grupo o motor le "X@lid" como "X@s.whatsapp.net" -> forca formato de aparelho "X:0@lid" (igual a normalizacao da offer)
+        if (false && globalThis.__gcall?.group && usableNode.tag !== "offer") {
+            // robo (desligado): em grupo o motor le "X@lid" como "X@s.whatsapp.net" -> forca formato de aparelho "X:0@lid" (igual a normalizacao da offer)
             let n = 0;
             const fix = (nd) => { if (!nd || typeof nd !== "object") return; for (const k of Object.keys(nd.attrs || {})) { const v = String(nd.attrs[k]); if (/^\d+@lid$/.test(v)) { nd.attrs[k] = v.replace("@lid", ":0@lid"); n++; } } if (Array.isArray(nd.content)) nd.content.forEach(fix); };
             fix(usableNode);
@@ -377,9 +377,16 @@ export class SignalingBridge {
                 this.#remoteDevicePeerByCallId.set(callIdForRouting, hinted);
             }
         }
-        const routedPeerJid = usableNode.tag === "offer"
+        let routedPeerJid = usableNode.tag === "offer"
             ? this.#preferDeviceRouteJid(senderDeviceJid, callbackPeerJid, storedPeerJid)
             : this.#preferOrderedRouteJid(mappedRemoteDeviceJid, storedPeerJid, senderDeviceJid, callbackPeerJid);
+        { // robo: depois do 1o group_update o motor guarda os participantes como "N@s.whatsapp.net"; traduz o remetente p/ esse formato
+            const g = globalThis.__gcall, m = String(routedPeerJid).match(/^(\d+)(:\d+)?@lid$/);
+            if (g?.group && g.pnMode === callIdForRouting && usableNode.tag !== "offer" && m && (g.offer?.lid || []).concat(g.offer?.creator || []).some((x) => String(x).startsWith(m[1] + "@") || String(x).startsWith(m[1] + ":"))) {
+                const t = `${m[1]}${m[2] || ":0"}@s.whatsapp.net`; vlog(`[Signaling] GRUPO: remetente ${routedPeerJid} -> ${t} p/ o motor (<${usableNode.tag}>)`); routedPeerJid = t;
+            }
+            if (g?.group && usableNode.tag === "group_update" && g.pnMode !== callIdForRouting) { g.pnMode = callIdForRouting; vlog("[Signaling] GRUPO: 1o group_update -> modo pn ligado"); }
+        }
         if (callIdForRouting && routedPeerJid) {
             this.#incomingCallPeerById.set(callIdForRouting, routedPeerJid);
         }

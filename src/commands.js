@@ -11,6 +11,7 @@ import { addPix } from './commands-pix.js'
 import { addExtra4 } from './commands-extra4.js'
 import { addMusic } from './commands-music.js'
 import { addExtra5 } from './commands-extra5.js'
+import { addExtra6 } from './commands-extra6.js'
 
 const PREFIX = /^[/!.#]\s*([a-z0-9çãâáàéêíóôõú]+)(?=\s|$)\s*([\s\S]*)$/i
 
@@ -276,6 +277,7 @@ export class Commands {
     addExtra4(add, this)
     addMusic(add, this)
     addExtra5(add, this)
+    addExtra6(add, this)
     addPix(add, this)
 
     // ---------------------------------------------------------------- administrador

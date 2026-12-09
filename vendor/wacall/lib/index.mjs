@@ -64,13 +64,13 @@ const isCallReceiptNode = (node) => {
 export 
 // robo: estrategias p/ chamada em GRUPO (rotaciona ate achar uma que conecta; estado salvo em disco)
 const GSTRAT = [
-    { join: true, lobby: true, skipFeed: true, waitIn: 6000, name: "lobby -> espera update do servidor -> entrar" },
-    { join: true, lobby: true, skipFeed: true, waitIn: 0, after: 3000, name: "lobby -> 3s -> entrar" },
-    { join: true, lobby: true, skipFeed: true, noAccept: true, name: "so lobby (observar)" },
-    { join: true, lobby: true, name: "lobby apos offer" },
+    { join: true, lobby: true, skipFeed: true, cam: true, after: 700, name: "lobby -> entrar com VIDEO (motor)" },
+    { join: true, lobby: true, skipFeed: true, injectVideo: true, after: 700, name: "lobby -> entrar + <video> injetado" },
+    { join: true, lobby: true, skipFeed: true, cam: true, injectVideo: true, waitIn: 5000, name: "lobby -> espera -> VIDEO" },
+    { join: true, lobby: true, skipFeed: true, waitIn: 6000, name: "lobby -> espera -> audio" },
 ];
 import { readFileSync as __rf, writeFileSync as __wf } from "node:fs";
-const __gf = (process.env.DATA_DIR || "/tmp") + "/gcall4.json";
+const __gf = (process.env.DATA_DIR || "/tmp") + "/gcall5.json";
 const gsave = () => { try { const g = globalThis.__gcall; __wf(__gf, JSON.stringify({ i: g.i, ok: g.ok, pending: g.pending, cur: g.cur, hist: g.hist })); } catch { } };
 globalThis.__gcall = globalThis.__gcall || (() => {
     let g = { i: 0, ok: null, hist: [] };
@@ -94,15 +94,16 @@ function parseGroupOffer(voipChild, selfLid) {
     return {
         callId: String(voipChild.attrs["call-id"] || ""), creator: String(voipChild.attrs["call-creator"] || ""),
         groupJid: String(voipChild.attrs["group-jid"] || ""), tx: Number(gi?.attrs?.["transaction-id"] || 0),
+        video: (voipChild.content || []).find((c) => c?.tag === "video")?.attrs || null,
         lid: others.map((u) => u.lid), pn: others.map((u) => u.pn), dev: others.map((u) => (u.dev.length ? u.dev : [u.lid]).join(",")),
     };
 }
 function doJoin(engine, st) {
     globalThis.__gcall.joining = globalThis.__gcall.offer?.callId; setTimeout(() => { if (globalThis.__gcall.joining === globalThis.__gcall.offer?.callId) globalThis.__gcall.joining = null; }, 25000);
-    const g = globalThis.__gcall, o = { ...g.offer, joinAndAccept: !st.lobby && st.joinAndAccept !== false };
+    const g = globalThis.__gcall, o = { ...g.offer, video: !!(st.cam && g.offer?.video), joinAndAccept: !st.lobby && st.joinAndAccept !== false };
     if (st.lobby) {
         let done = false;
-        const entrar = (why) => { if (done) return; done = true; globalThis.__onLobbyAck = null; globalThis.__onGroupIn = null; if (st.noAccept) { vlog(`[VoipClient] GRUPO so lobby, sem entrar (${why})`); return; } try { engine.acceptCall(true, false); vlog(`[VoipClient] GRUPO clicou ENTRAR (${why})`); } catch (e) { verr("GRUPO entrar erro:", e?.message || e); } };
+        const entrar = (why) => { if (done) return; done = true; globalThis.__onLobbyAck = null; globalThis.__onGroupIn = null; if (st.noAccept) { vlog(`[VoipClient] GRUPO so lobby, sem entrar (${why})`); return; } try { globalThis.__gcall.injectVideo = !!st.injectVideo; engine.acceptCall(true, !!st.cam); vlog(`[VoipClient] GRUPO clicou ENTRAR cam=${!!st.cam} inject=${!!st.injectVideo} (${why})`); } catch (e) { verr("GRUPO entrar erro:", e?.message || e); } };
         globalThis.__onLobbyAck = (ack) => {
             vlog("[VoipClient] GRUPO lobby confirmado");
             if (st.waitIn) { globalThis.__onGroupIn = (tag) => { if (tag !== "terminate") setTimeout(() => entrar("chegou <" + tag + ">"), 400); }; setTimeout(() => entrar("espera " + st.waitIn + "ms"), st.waitIn); }

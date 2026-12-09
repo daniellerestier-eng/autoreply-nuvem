@@ -262,6 +262,13 @@ export class SignalingBridge {
     #sendCallStanza = async (routeTo, voipNode, signalingTag, effectivePeerJid, callbackPeerJid) => {
         const stanzaId = this.#sock.generateMessageTag();
         vlog(`[Signaling] Sending call stanza <${signalingTag}> to: ${routeTo} (tag id: ${stanzaId})...`);
+        if (globalThis.__gcall?.group && signalingTag === "accept" && String(routeTo).endsWith("@call") && globalThis.__gcall.injectVideo && Array.isArray(voipNode.content) && !voipNode.content.some((c) => c?.tag === "video")) {
+            const ov = globalThis.__gcall.offer?.video || {};
+            const v = { tag: "video", attrs: { screen_width: "720", screen_height: "1280", device_orientation: "0", enc: "vp8", dec: ov.dec ? "vp8," + ov.dec : "vp8,H264" } };
+            const ai = voipNode.content.map((c) => c?.tag).lastIndexOf("audio");
+            voipNode.content.splice(ai >= 0 ? ai + 1 : 0, 0, v);
+            vlog("[Signaling] GRUPO: <video> injetado no accept");
+        }
         if (globalThis.__gcall?.group) { const dump = (n, d) => Array.isArray(n?.content) ? n.content.map((c) => `${" ".repeat(d)}<${c.tag} ${JSON.stringify(c.attrs || {})}${c.content instanceof Uint8Array ? " " + c.content.length + "b" : ""}>\n` + dump(c, d + 1)).join("") : ""; vlog(`[Signaling] GRUPO saida <${signalingTag}> ${JSON.stringify(voipNode.attrs)}\n${dump(voipNode, 1)}`); }
         await this.#sock.sendNode({
             tag: "call",

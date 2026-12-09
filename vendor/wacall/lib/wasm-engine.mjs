@@ -1,3 +1,7 @@
+// robo: logs do motor vao para um gancho silencioso (no Render 0.1 CPU, imprimir tudo travava a chamada)
+const vlog = (...a) => globalThis.__callLog?.(0, a);
+const verr = (...a) => globalThis.__callLog?.(1, a);
+
 var _a;
 /**
  * WhatsApp VoIP WASM engine.
@@ -337,8 +341,8 @@ export class WasmEngine {
             wasmMemory: memory,
             locateFile: () => this.#config.wasmPath,
             pthreadPoolSizeOverride: Math.max(1, Number(process.env.CALL_PTHREADS || 6)), // original: 20 threads (~20 MB cada)
-            print: (text) => console.log(`[WASM stdout] ${text}`),
-            printErr: (text) => console.error(`[WASM stderr] ${text}`),
+            print: () => { },
+            printErr: (text) => verr(`[WASM stderr] ${text}`),
             onRuntimeInitialized: () => { },
         });
         const [instance] = await Promise.all([readyPromise, workersLoadingPromise]);
@@ -472,13 +476,13 @@ export class WasmEngine {
     handleSignalingOffer = (msg) => {
         this.#ensureInitialized();
         const tcTokenList = this.#createUint8List(msg.tcToken);
-        console.log(`[WasmEngine] Calling handleIncomingSignalingOffer for peer: "${msg.peerJid}", platform: "${msg.peerPlatform}", version: "${msg.peerAppVersion}"`);
+        vlog(`[WasmEngine] Calling handleIncomingSignalingOffer for peer: "${msg.peerJid}", platform: "${msg.peerPlatform}", version: "${msg.peerAppVersion}"`);
         try {
             this.#instance.handleIncomingSignalingOffer(msg.payload, String(msg.peerPlatform ?? ""), String(msg.peerAppVersion ?? "0"), String(msg.epochId ?? "0"), String(msg.timestamp ?? "0"), msg.isOffline ?? false, msg.isOfferNotContact ?? false, String(msg.peerJid), tcTokenList);
-            console.log(`[WasmEngine] handleIncomingSignalingOffer dispatched successfully to WASM for "${msg.peerJid}"`);
+            vlog(`[WasmEngine] handleIncomingSignalingOffer dispatched successfully to WASM for "${msg.peerJid}"`);
         }
         catch (err) {
-            console.error(`[WasmEngine] Error in handleIncomingSignalingOffer:`, err?.message || err);
+            verr(`[WasmEngine] Error in handleIncomingSignalingOffer:`, err?.message || err);
         }
         finally {
             tcTokenList?.delete?.();
@@ -563,7 +567,7 @@ export class WasmEngine {
             this.#instance.onAudioDataFromJs(ptr, data.length);
         }
         catch (err) {
-            console.warn("[WasmEngine] Error sending audio frame to WASM:", err);
+            vlog("[WasmEngine] Error sending audio frame to WASM:", err);
         }
     };
     malloc = (size) => {

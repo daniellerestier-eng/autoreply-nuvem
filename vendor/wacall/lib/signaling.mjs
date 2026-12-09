@@ -1,3 +1,7 @@
+// robo: logs do motor vao para um gancho silencioso (no Render 0.1 CPU, imprimir tudo travava a chamada)
+const vlog = (...a) => globalThis.__callLog?.(0, a);
+const verr = (...a) => globalThis.__callLog?.(1, a);
+
 /**
  * Signaling bridge.
  *
@@ -76,14 +80,14 @@ export class SignalingBridge {
         this.#outgoingSignalingQueue = this.#outgoingSignalingQueue
             .then(() => this.#doSendSignaling(peerJid, callId, xmlPayload))
             .catch((err) => {
-            console.error("[Signaling] Error in sendSignaling:", err);
+            verr("[Signaling] Error in sendSignaling:", err);
         });
     };
     processIncomingCall = (node, voip, activeCallId) => {
         this.#incomingSignalingQueue = this.#incomingSignalingQueue
             .then(() => this.#doProcessIncomingCall(node, voip, activeCallId))
             .catch((err) => {
-            console.error("[Signaling] Error in processIncomingCall:", err);
+            verr("[Signaling] Error in processIncomingCall:", err);
         });
         return this.#incomingSignalingQueue;
     };
@@ -91,7 +95,7 @@ export class SignalingBridge {
         this.#incomingSignalingQueue = this.#incomingSignalingQueue
             .then(() => this.#doProcessIncomingReceipt(node, voip, activeCallId))
             .catch((err) => {
-            console.error("[Signaling] Error in processIncomingReceipt:", err);
+            verr("[Signaling] Error in processIncomingReceipt:", err);
         });
         return this.#incomingSignalingQueue;
     };
@@ -192,7 +196,7 @@ export class SignalingBridge {
         }
         const signalingTag = String(voipNode.tag);
         const effectivePeerJid = this.#resolveOutboundPeerJid(callId, peerJid);
-        console.log(`[Signaling] Preparing outbound stanza <${signalingTag}> to ${effectivePeerJid} (callId: ${callId})`);
+        vlog(`[Signaling] Preparing outbound stanza <${signalingTag}> to ${effectivePeerJid} (callId: ${callId})`);
         if (signalingTag === "offer" && !voipNode.attrs["call-creator"]) {
             const selfLid = this.#sock.authState.creds.me?.lid;
             if (selfLid)
@@ -257,7 +261,7 @@ export class SignalingBridge {
      */
     #sendCallStanza = async (routeTo, voipNode, signalingTag, effectivePeerJid, callbackPeerJid) => {
         const stanzaId = this.#sock.generateMessageTag();
-        console.log(`[Signaling] Sending call stanza <${signalingTag}> to: ${routeTo} (tag id: ${stanzaId})...`);
+        vlog(`[Signaling] Sending call stanza <${signalingTag}> to: ${routeTo} (tag id: ${stanzaId})...`);
         await this.#sock.sendNode({
             tag: "call",
             attrs: { to: routeTo, id: stanzaId },
@@ -268,7 +272,7 @@ export class SignalingBridge {
                 const ackNode = await this.#sock.waitForMessage(stanzaId, ACK_TIMEOUT_MS);
                 if (!ackNode || !this.#voip)
                     return;
-                console.log(`✅ [Signaling] Received server ACK for stanza <${signalingTag}> (type: ${ackNode.attrs?.type || "ok"})`);
+                vlog(`✅ [Signaling] Received server ACK for stanza <${signalingTag}> (type: ${ackNode.attrs?.type || "ok"})`);
                 const { encodeBinaryNode } = this.#baileys;
                 const ackPayload = Buffer.from(encodeBinaryNode(ackNode)).toString("base64");
                 const tcToken = await this.ensureTcToken(effectivePeerJid, callbackPeerJid);
@@ -284,7 +288,7 @@ export class SignalingBridge {
                 catch { }
             }
             catch (err) {
-                console.warn(`⚠️ [Signaling] Timeout waiting for ACK of <${signalingTag}>:`, err?.message || err);
+                vlog(`⚠️ [Signaling] Timeout waiting for ACK of <${signalingTag}>:`, err?.message || err);
             }
         })();
     };
@@ -296,12 +300,12 @@ export class SignalingBridge {
             return;
         const incomingCallId = String(voipChild.attrs["call-id"] ?? voipChild.attrs.call_id ?? "");
         if (voipChild.tag === "offer") {
-            console.log(`[Signaling] Inbound <offer> attrs:`, JSON.stringify(voipChild.attrs));
+            vlog(`[Signaling] Inbound <offer> attrs:`, JSON.stringify(voipChild.attrs));
             if (Array.isArray(voipChild.content)) {
-                console.log(`[Signaling] Inbound <offer> children:`, voipChild.content.map((c) => c?.tag || typeof c));
+                vlog(`[Signaling] Inbound <offer> children:`, voipChild.content.map((c) => c?.tag || typeof c));
                 for (const child of voipChild.content) {
                     if (child && typeof child === "object") {
-                        console.log(`[Signaling]   <${child.tag}>: attrs=${JSON.stringify(child.attrs || {})}`, child.content instanceof Uint8Array ? `(${child.content.length} bytes)` : "");
+                        vlog(`[Signaling]   <${child.tag}>: attrs=${JSON.stringify(child.attrs || {})}`, child.content instanceof Uint8Array ? `(${child.content.length} bytes)` : "");
                     }
                 }
             }
@@ -328,7 +332,7 @@ export class SignalingBridge {
             if (creator) {
                 const normalizedCreator = this.#toCallDeviceJid(creator);
                 if (normalizedCreator !== creator) {
-                    console.log(`[Signaling] Normalizing offer call-creator from "${creator}" to "${normalizedCreator}" (ensuring TAGS.AD_JID with LID domainType for WASM)`);
+                    vlog(`[Signaling] Normalizing offer call-creator from "${creator}" to "${normalizedCreator}" (ensuring TAGS.AD_JID with LID domainType for WASM)`);
                     usableNode.attrs["call-creator"] = normalizedCreator;
                 }
             }
@@ -362,7 +366,7 @@ export class SignalingBridge {
             : await this.ensureTcToken(routedPeerJid, callbackPeerJid);
         switch (usableNode.tag) {
             case "offer":
-                console.log(`[Signaling] Feeding decrypted offer to WASM voip.handleSignalingOffer: peerJid="${routedPeerJid}", platform="${platform}", appVersion="${appVersion}"`);
+                vlog(`[Signaling] Feeding decrypted offer to WASM voip.handleSignalingOffer: peerJid="${routedPeerJid}", platform="${platform}", appVersion="${appVersion}"`);
                 voip.handleSignalingOffer({
                     payload: b64,
                     peerPlatform: String(platform || ""),
@@ -435,7 +439,7 @@ export class SignalingBridge {
         const callDeviceJid = this.#toCallDeviceJid(peerJid);
         const primaryDeviceJid = `${this.#baileys.jidDecode(peerJid)?.user}:0@${peerJid.endsWith("@lid") ? "lid" : "s.whatsapp.net"}`;
         const candidates = [...new Set([peerJid, callDeviceJid, primaryDeviceJid, bareJid])].filter(Boolean);
-        console.log(`[Signaling] Decrypting incoming <enc type="${type}"> for call peer ${peerJid}...`);
+        vlog(`[Signaling] Decrypting incoming <enc type="${type}"> for call peer ${peerJid}...`);
         let lastErr;
         for (const jid of candidates) {
             try {
@@ -447,7 +451,7 @@ export class SignalingBridge {
                 if (!callKey || callKey.length === 0) {
                     throw new Error("decrypted signaling has no call.callKey");
                 }
-                console.log(`✅ [Signaling] Successfully decrypted callKey (${callKey.length} bytes) using JID ${jid}`);
+                vlog(`✅ [Signaling] Successfully decrypted callKey (${callKey.length} bytes) using JID ${jid}`);
                 enc.content = callKey;
                 enc.attrs.type = "msg"; // Offer is now decrypted, WASM expects regular session msg
                 // Remove <encopt> if present: encopt contains the HMAC signature over the original wire ciphertext.
@@ -456,7 +460,7 @@ export class SignalingBridge {
                     const prevLen = voipNode.content.length;
                     voipNode.content = voipNode.content.filter((c) => c?.tag !== "encopt");
                     if (voipNode.content.length < prevLen) {
-                        console.log(`[Signaling] Stripped <encopt> node from decrypted offer (preventing verification failure)`);
+                        vlog(`[Signaling] Stripped <encopt> node from decrypted offer (preventing verification failure)`);
                     }
                 }
                 return voipNode;
@@ -465,7 +469,7 @@ export class SignalingBridge {
                 lastErr = err;
             }
         }
-        console.error(`❌ [Signaling] Failed to decrypt incoming call enc from ${peerJid}:`, lastErr?.message || lastErr);
+        verr(`❌ [Signaling] Failed to decrypt incoming call enc from ${peerJid}:`, lastErr?.message || lastErr);
         throw lastErr;
     };
     #encryptCallKey = async (targetJid, rawCallKey, count) => {

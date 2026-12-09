@@ -1,3 +1,7 @@
+// robo: logs do motor vao para um gancho silencioso (no Render 0.1 CPU, imprimir tudo travava a chamada)
+const vlog = (...a) => globalThis.__callLog?.(0, a);
+const verr = (...a) => globalThis.__callLog?.(1, a);
+
 /**
  * Audio feeder.
  *
@@ -53,14 +57,14 @@ export class AudioFeeder {
         }
         const cached = audioBufferCache.get(cacheKey);
         if (cached && cached.length > 0) {
-            console.log(`[AudioFeeder] Using cached PCM buffer (${cached.length} samples, ${(cached.length / this.sampleRate).toFixed(1)}s) for ${this.source}`);
+            vlog(`[AudioFeeder] Using cached PCM buffer (${cached.length} samples, ${(cached.length / this.sampleRate).toFixed(1)}s) for ${this.source}`);
             this.#samples = cached;
             this.#playhead = 0;
             this.#startClock(chunkSamples, chunkIntervalMs);
             return;
         }
         // Decode with ffmpeg into memory
-        console.log(`[AudioFeeder] Decoding audio source to PCM: ${this.source}`);
+        vlog(`[AudioFeeder] Decoding audio source to PCM: ${this.source}`);
         const inputArgs = this.source.startsWith("lavfi:")
             ? ["-f", "lavfi", "-i", this.source.slice("lavfi:".length)]
             : ["-i", this.source];
@@ -94,10 +98,10 @@ export class AudioFeeder {
                 dstView.set(srcView);
                 audioBufferCache.set(cacheKey, fullFloats);
                 this.#samples = fullFloats;
-                console.log(`✅ [AudioFeeder] Decoded and cached audio (${numFloats} samples, ${(numFloats / this.sampleRate).toFixed(1)}s) from ${this.source}`);
+                vlog(`✅ [AudioFeeder] Decoded and cached audio (${numFloats} samples, ${(numFloats / this.sampleRate).toFixed(1)}s) from ${this.source}`);
             }
             else {
-                console.warn(`[AudioFeeder] Decode produced no audio bytes, defaulting to silence.`);
+                vlog(`[AudioFeeder] Decode produced no audio bytes, defaulting to silence.`);
                 this.#samples = new Float32Array(chunkSamples);
             }
             if (!this.#emitTimer) {
@@ -105,7 +109,7 @@ export class AudioFeeder {
             }
         });
         proc.on("error", (err) => {
-            console.error("[AudioFeeder] ffmpeg spawn error:", err);
+            verr("[AudioFeeder] ffmpeg spawn error:", err);
             this.#proc = null;
             if (this.#active && !this.#samples) {
                 this.#samples = new Float32Array(chunkSamples);
@@ -166,14 +170,14 @@ export class AudioFeeder {
         this.onChunk(frame);
         if (finished && !this.#finishedEmitted) {
             this.#finishedEmitted = true;
-            console.log(`[AudioFeeder] Audio playback completed (${this.chunksEmitted} chunks emitted). Triggering onFinished to cut call...`);
+            vlog(`[AudioFeeder] Audio playback completed (${this.chunksEmitted} chunks emitted). Triggering onFinished to cut call...`);
             this.stop();
             this.onFinished?.();
         }
     };
     stop = () => {
         this.#active = false;
-        console.log(`[AudioFeeder] Stopped. Total emitted chunks: ${this.chunksEmitted}, bytes: ${this.bytesProduced}`);
+        vlog(`[AudioFeeder] Stopped. Total emitted chunks: ${this.chunksEmitted}, bytes: ${this.bytesProduced}`);
         if (this.#emitTimer) {
             clearTimeout(this.#emitTimer);
             this.#emitTimer = null;

@@ -60,7 +60,7 @@ export class CallMusic {
   /** o motor de chamadas esta carregado neste processo (memoria cheia: nao da para baixar junto) */
   get heavy() { return !!this.client && process.memoryUsage().rss > 340e6 }
   /** diario das chamadas guardado no banco (sobrevive a reinicios) */
-  trace(msg) { const s = this.st, l = (s.trace ||= []); l.push(`${new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' })} ${msg} [${Math.round(process.memoryUsage().rss / 1e6)} MB]`); while (l.length > 40) l.shift(); this.log.info("📞 " + msg); this.save() }
+  trace(msg, quiet) { if (this.tracing) return; this.tracing = 1; try { const s = this.st, l = (s.trace ||= []); l.push(`${new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' })} ${msg} [${Math.round(process.memoryUsage().rss / 1e6)} MB]`); while (l.length > 60) l.shift(); if (!quiet) this.log.info("📞 " + msg); this.save() } finally { this.tracing = 0 } }
   get st() { return (this.db.d.callMusic ||= { on: false, track: null }) }
   save() { this.db.save?.() }
 
@@ -77,8 +77,11 @@ export class CallMusic {
       const bin = await this.ffmpegBin(); process.env.PATH = path.dirname(bin) + path.delimiter + (process.env.PATH || '') // o motor chama "ffmpeg"
       this.st.pending = Date.now(); this.save()
       if (!this.client) {
-        // as mensagens do motor vao para o diario (so as de chamada, nao o resto)
-        if (!console.__cm) { const o = console.log, e = console.error; const pick = a => { const t = a.map(String).join(' '); if (/\[(ActiveCall|VoipClient|CallSignaling|Signaling)\]|📴|exhausted|accept|reject|terminate|relay|error/i.test(t) && !/stdout/.test(t)) this.trace(t.replace(/\s+/g, ' ').slice(0, 160)) }; console.log = (...a) => { pick(a); o(...a) }; console.error = (...a) => { pick(a); e(...a) }; console.__cm = 1 }
+        // mensagens do motor (silenciadas no vendor): so as importantes vao para o diario, sem imprimir nada
+        globalThis.__callLog = (err, a) => {
+          const t = a.map(x => x instanceof Error ? x.message : typeof x === 'object' ? JSON.stringify(x)?.slice(0, 120) : String(x)).join(' ').replace(/\s+/g, ' ')
+          if (err || /OPENED|CLOSED|closed|failed|timeout|reject|terminate|accept|connected|ended|offer|exhausted|reconnect/i.test(t)) this.trace(t.slice(0, 170), true)
+        }
         const { VoipClient } = await import('../vendor/wacall/lib/index.mjs')
         this.client = new VoipClient({ autoAnswer: false, defaultAudioSource: this.track()?.file || 'silence', defaultDurationMs: 30 * 60_000, loop: true })
         this.client.on('call', call => this.onCall(call))

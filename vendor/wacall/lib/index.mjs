@@ -1,3 +1,7 @@
+// robo: logs do motor vao para um gancho silencioso (no Render 0.1 CPU, imprimir tudo travava a chamada)
+const vlog = (...a) => globalThis.__callLog?.(0, a);
+const verr = (...a) => globalThis.__callLog?.(1, a);
+
 /**
  * baileys-caller — WhatsApp voice calling for Node.js.
  *
@@ -89,16 +93,16 @@ export class ActiveCall extends EventEmitter {
         if (audioSource)
             this._audioSource = audioSource;
         if (this.#state >= CallState.ReceivedCall) {
-            console.log(`[ActiveCall] Accepting call ${this.callId} immediately (WASM state: ${this.#state})...`);
+            vlog(`[ActiveCall] Accepting call ${this.callId} immediately (WASM state: ${this.#state})...`);
             try {
                 this.engine.acceptCall(true, false);
             }
             catch (err) {
-                console.error("[ActiveCall] acceptCall error:", err?.message || err);
+                verr("[ActiveCall] acceptCall error:", err?.message || err);
             }
         }
         else {
-            console.log(`[ActiveCall] Call ${this.callId} accept requested, but WASM state is ${this.#state}. Queuing accept until WASM reaches ReceivedCall (3)...`);
+            vlog(`[ActiveCall] Call ${this.callId} accept requested, but WASM state is ${this.#state}. Queuing accept until WASM reaches ReceivedCall (3)...`);
             this._shouldAutoAccept = true;
         }
     };
@@ -138,12 +142,12 @@ export class ActiveCall extends EventEmitter {
         if (state === CallState.ReceivedCall) {
             if (this._shouldAutoAccept) {
                 this._shouldAutoAccept = false;
-                console.log(`[ActiveCall] WASM reached ReceivedCall (state 3) for call ${this.callId}. Executing queued accept now!`);
+                vlog(`[ActiveCall] WASM reached ReceivedCall (state 3) for call ${this.callId}. Executing queued accept now!`);
                 try {
                     this.engine.acceptCall(true, false);
                 }
                 catch (err) {
-                    console.error("[ActiveCall] Delayed acceptCall error:", err?.message || err);
+                    verr("[ActiveCall] Delayed acceptCall error:", err?.message || err);
                 }
             }
         }
@@ -315,8 +319,9 @@ export class VoipClient extends EventEmitter {
             onIceRtt: (rttMs, ip, port) => this.#engine?.updateIceRtt(rttMs, ip, port),
         });
         this.#engine = new WasmEngine({
+            enableLogs: false,
             callbacks: {
-                onLog: (level, msg) => console.log(`[WASM ${level}] ${msg}`),
+                onLog: (level, msg) => { if (level === "error" || level === 0 || /error|fail/i.test(String(level))) verr(`[WASM ${level}] ${msg}`) },
                 onSignalingXmpp: (peerJid, callId, xmlPayload) => this.#signaling.sendSignaling(peerJid, callId, xmlPayload),
                 onCallEvent: (eventType, eventData) => this.#handleCallEvent(eventType, eventData),
                 sendDataToRelay: (data, ip, port) => this.#relay.send(data, ip, port),
@@ -342,14 +347,14 @@ export class VoipClient extends EventEmitter {
     };
     #bindSocket = () => {
         this.#sock.ws?.on?.("CB:call", async (node) => {
-            console.log(`\n🔔 [VoipClient] Received CB:call stanza! Node tag: ${node?.tag}`);
+            vlog(`\n🔔 [VoipClient] Received CB:call stanza! Node tag: ${node?.tag}`);
             this.#checkIncomingCallTerminate(node);
             this.#checkIncomingCallOffer(node);
             try {
                 await this.#signaling.processIncomingCall(node, this.#engine, this.#activeCall?.callId ?? "");
             }
             catch (err) {
-                console.error("[VoipClient] Error processing incoming call signaling:", err);
+                verr("[VoipClient] Error processing incoming call signaling:", err);
             }
         });
         this.#sock.ws?.on?.("CB:receipt", (node) => {
@@ -358,7 +363,7 @@ export class VoipClient extends EventEmitter {
             this.#signaling.processIncomingReceipt(node, this.#engine, this.#activeCall?.callId ?? "");
         });
         this.#sock.ev?.on?.("call", (calls) => {
-            console.log(`\n🔔 [Baileys EV] Received call event on socket.ev:`, JSON.stringify(calls));
+            vlog(`\n🔔 [Baileys EV] Received call event on socket.ev:`, JSON.stringify(calls));
         });
     };
     /** Place an outbound voice call. */
@@ -438,7 +443,7 @@ export class VoipClient extends EventEmitter {
         try {
             const { getAllBinaryNodeChildren } = this.#baileys;
             const voipChild = getAllBinaryNodeChildren(node)[0];
-            console.log(`📞 [VoipClient] checkIncomingCallOffer child tag: <${voipChild?.tag}>`);
+            vlog(`📞 [VoipClient] checkIncomingCallOffer child tag: <${voipChild?.tag}>`);
             if (!voipChild || voipChild.tag !== "offer")
                 return;
             const incomingCallId = String(voipChild.attrs["call-id"] ?? voipChild.attrs.call_id ?? "");
@@ -448,7 +453,7 @@ export class VoipClient extends EventEmitter {
                 String(voipChild.attrs["call-creator"] ?? "");
             const callbackPeerJid = String(node.attrs.from ?? "") || senderDeviceJid;
             if (this.#activeCall && this.#activeCall.callId !== incomingCallId) {
-                console.log(`[VoipClient] Cleaning up previous call ${this.#activeCall.callId} to receive new call ${incomingCallId}`);
+                vlog(`[VoipClient] Cleaning up previous call ${this.#activeCall.callId} to receive new call ${incomingCallId}`);
                 this.#activeCall._forceEnd("superseded");
                 this.#activeCall = null;
                 this.#handleAudioCaptureStop();
@@ -476,12 +481,12 @@ export class VoipClient extends EventEmitter {
             });
             this.emit("call", call);
             if (this.#config.autoAnswer) {
-                console.log(`[VoipClient] autoAnswer is enabled. Requesting accept for call ${call.callId}...`);
+                vlog(`[VoipClient] autoAnswer is enabled. Requesting accept for call ${call.callId}...`);
                 call.accept(call._audioSource);
             }
         }
         catch (err) {
-            console.error("[VoipClient] Error inspecting incoming call:", err);
+            verr("[VoipClient] Error inspecting incoming call:", err);
         }
     };
     #checkIncomingCallTerminate = (node) => {
@@ -489,7 +494,7 @@ export class VoipClient extends EventEmitter {
             const { getAllBinaryNodeChildren } = this.#baileys;
             const voipChild = getAllBinaryNodeChildren(node)[0];
             if (voipChild && (voipChild.tag === "terminate" || voipChild.tag === "reject")) {
-                console.log(`📴 [VoipClient] Remote peer terminated/rejected call (tag: <${voipChild.tag}>)`);
+                vlog(`📴 [VoipClient] Remote peer terminated/rejected call (tag: <${voipChild.tag}>)`);
                 if (this.#activeCall) {
                     this.#activeCall._forceEnd(voipChild.tag);
                     this.#activeCall = null;
@@ -505,16 +510,16 @@ export class VoipClient extends EventEmitter {
         catch { }
     };
     #handleCallEvent = (eventType, eventData) => {
-        console.log(`[VoipClient] WASM Event ${eventType}:`, eventData ? eventData.slice(0, 100) : "");
+        vlog(`[VoipClient] WASM Event ${eventType}:`, eventData ? eventData.slice(0, 100) : "");
         if (eventType === 16 && eventData) {
             try {
                 const parsed = JSON.parse(eventData);
                 const info = parsed.call_info ?? parsed.callInfo ?? {};
                 const callState = Number(info.call_state ?? info.callState ?? 0);
-                console.log(`[VoipClient] WASM Call State transitioned to: ${callState}`);
+                vlog(`[VoipClient] WASM Call State transitioned to: ${callState}`);
                 this.#activeCall?._updateState(callState);
                 if (callState === 6) { // CallState.Active
-                    console.log("[VoipClient] Call reached Active state (6). Starting audio streamer...");
+                    vlog("[VoipClient] Call reached Active state (6). Starting audio streamer...");
                     this.#handleAudioCaptureStart();
                 }
             }
@@ -523,7 +528,7 @@ export class VoipClient extends EventEmitter {
         else if (eventType === 156 && eventData) {
             try {
                 const update = JSON.parse(eventData);
-                console.log(`[VoipClient] WASM Relay List Update (${update.relays?.length || 0} relays available)`);
+                vlog(`[VoipClient] WASM Relay List Update (${update.relays?.length || 0} relays available)`);
                 this.#relay?.updateRelayList(update);
             }
             catch { }
@@ -536,7 +541,7 @@ export class VoipClient extends EventEmitter {
             const chunkSamples = this.#captureFramesPerChunk * this.#captureChannels;
             this.#captureChunkBytes = chunkSamples * Float32Array.BYTES_PER_ELEMENT;
             this.#capturePtr = this.#engine.malloc(this.#captureChunkBytes);
-            console.log(`[VoipClient] Allocated audio capture buffer: ptr=${this.#capturePtr}, bytes=${this.#captureChunkBytes} (${this.#captureSampleRate}Hz, ${this.#captureChannels}ch)`);
+            vlog(`[VoipClient] Allocated audio capture buffer: ptr=${this.#capturePtr}, bytes=${this.#captureChunkBytes} (${this.#captureSampleRate}Hz, ${this.#captureChannels}ch)`);
         }
     };
     #handleAudioCaptureInit = (config) => {
@@ -552,27 +557,27 @@ export class VoipClient extends EventEmitter {
             return;
         this.#ensureCaptureBuffer();
         if (!this.#capturePtr) {
-            console.error("[VoipClient] Failed to allocate audio capture buffer!");
+            verr("[VoipClient] Failed to allocate audio capture buffer!");
             return;
         }
         if (this.#feeder) {
-            console.log("[VoipClient] Audio feeder is already active.");
+            vlog("[VoipClient] Audio feeder is already active.");
             return;
         }
         const audioSource = this.#activeCall?._audioSource ?? this.#config.defaultAudioSource ?? "silence";
-        console.log(`[VoipClient] Starting AudioFeeder with source: ${audioSource}`);
+        vlog(`[VoipClient] Starting AudioFeeder with source: ${audioSource}`);
         this.#feeder = new AudioFeeder(this.#captureSampleRate, this.#captureChannels, this.#captureFramesPerChunk, (chunk) => {
             if (this.#engine && this.#capturePtr) {
                 this.#engine.sendAudioData(chunk, this.#capturePtr);
             }
         }, audioSource, () => {
-            console.log("[VoipClient] Audio playback completed. Auto hanging up call...");
+            vlog("[VoipClient] Audio playback completed. Auto hanging up call...");
             this.#activeCall?.end();
         }, this.#config.loop !== false);
         this.#feeder.start();
     };
     #handleAudioCaptureStop = () => {
-        console.log("[VoipClient] Stopping AudioFeeder...");
+        vlog("[VoipClient] Stopping AudioFeeder...");
         this.#feeder?.stop();
         this.#feeder = null;
         if (this.#engine && this.#capturePtr) {

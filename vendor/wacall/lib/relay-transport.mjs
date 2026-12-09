@@ -1,3 +1,7 @@
+// robo: logs do motor vao para um gancho silencioso (no Render 0.1 CPU, imprimir tudo travava a chamada)
+const vlog = (...a) => globalThis.__callLog?.(0, a);
+const verr = (...a) => globalThis.__callLog?.(1, a);
+
 /**
  * Relay transport.
  *
@@ -312,7 +316,7 @@ export class RelayRtcTransport {
             await promise;
         }
         catch (err) {
-            console.warn(`[Relay] EnsureConnection warning for ${info.id}:`, err?.message || err);
+            vlog(`[Relay] EnsureConnection warning for ${info.id}:`, err?.message || err);
         }
         finally {
             connection.connectPromise = null;
@@ -339,7 +343,7 @@ export class RelayRtcTransport {
             dc.onopen = () => {
                 connection.state = "open";
                 connection.isReconnecting = false;
-                console.log(`✅ [Relay] WebRTC DataChannel OPENED to WhatsApp edge: ${connection.info.ip}:${connection.info.port}`);
+                vlog(`✅ [Relay] WebRTC DataChannel OPENED to WhatsApp edge: ${connection.info.ip}:${connection.info.port}`);
                 if (connection.connectionTimeout) {
                     clearTimeout(connection.connectionTimeout);
                     connection.connectionTimeout = null;
@@ -348,12 +352,12 @@ export class RelayRtcTransport {
                 this.#startIceRttPolling(connection);
             };
             dc.onclose = () => {
-                console.log(`[Relay] DataChannel closed to ${connection.info.ip}:${connection.info.port}`);
+                vlog(`[Relay] DataChannel closed to ${connection.info.ip}:${connection.info.port}`);
                 if (connection.state !== "failed")
                     connection.state = "closed";
             };
             dc.onerror = (err) => {
-                console.error(`❌ [Relay] DataChannel error to ${connection.info.ip}:${connection.info.port}:`, err);
+                verr(`❌ [Relay] DataChannel error to ${connection.info.ip}:${connection.info.port}:`, err);
                 connection.state = "failed";
             };
             dc.onmessage = (event) => {
@@ -392,7 +396,7 @@ export class RelayRtcTransport {
             await pc.setRemoteDescription({ type: "answer", sdp: remoteSdp });
         }
         catch (err) {
-            console.warn(`[Relay] Connection failed or closed prematurely to ${connection.info.ip}:${connection.info.port}:`, err?.message || err);
+            vlog(`[Relay] Connection failed or closed prematurely to ${connection.info.ip}:${connection.info.port}:`, err?.message || err);
             if (connection.state !== "closed")
                 connection.state = "failed";
             this.#closePeerObjects(connection);

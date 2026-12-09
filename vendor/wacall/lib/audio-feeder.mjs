@@ -12,8 +12,7 @@ const verr = (...a) => globalThis.__callLog?.(1, a);
  * @author ShellTear & Chama
  */
 import { spawn } from "node:child_process";
-// Cache decoded audio buffers in memory across calls for instant 0ms startup
-const audioBufferCache = new Map();
+import fs from "node:fs";
 export class AudioFeeder {
     sampleRate;
     channels;
@@ -48,75 +47,30 @@ export class AudioFeeder {
         this.#active = true;
         const chunkSamples = this.framesPerChunk * this.channels;
         const chunkIntervalMs = (this.framesPerChunk / this.sampleRate) * 1000;
-        const cacheKey = `${this.source}:${this.sampleRate}:${this.channels}`;
         if (!this.source || this.source === "silence") {
             this.#samples = new Float32Array(chunkSamples);
             this.#playhead = 0;
             this.#startClock(chunkSamples, chunkIntervalMs);
             return;
         }
-        const cached = audioBufferCache.get(cacheKey);
-        if (cached && cached.length > 0) {
-            vlog(`[AudioFeeder] Using cached PCM buffer (${cached.length} samples, ${(cached.length / this.sampleRate).toFixed(1)}s) for ${this.source}`);
-            this.#samples = cached;
-            this.#playhead = 0;
+        // robo: converte UMA vez para um arquivo PCM no disco e toca lendo 20 ms por vez (quase 0 de memoria)
+        const pcm = `${this.source}.${this.sampleRate}x${this.channels}.f32`;
+        const open = () => {
+            if (!this.#active) return;
+            try { this.#fd = fs.openSync(pcm, "r"); this.#size = fs.fstatSync(this.#fd).size; this.#pos = 0; }
+            catch { this.#fd = null; this.#samples = new Float32Array(chunkSamples); }
             this.#startClock(chunkSamples, chunkIntervalMs);
-            return;
-        }
-        // Decode with ffmpeg into memory
-        vlog(`[AudioFeeder] Decoding audio source to PCM: ${this.source}`);
-        const inputArgs = this.source.startsWith("lavfi:")
-            ? ["-f", "lavfi", "-i", this.source.slice("lavfi:".length)]
-            : ["-i", this.source];
-        const proc = spawn("ffmpeg", [
-            "-hide_banner",
-            "-loglevel", "error",
-            ...inputArgs,
-            "-f", "f32le",
-            "-ac", String(this.channels),
-            "-ar", String(this.sampleRate),
-            "pipe:1",
-        ]);
+        };
+        if (fs.existsSync(pcm) && fs.statSync(pcm).size > 0) return open();
+        const inputArgs = this.source.startsWith("lavfi:") ? ["-f", "lavfi", "-i", this.source.slice("lavfi:".length)] : ["-i", this.source];
+        const proc = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...inputArgs, "-f", "f32le", "-ac", String(this.channels), "-ar", String(this.sampleRate), pcm + ".tmp"]);
         this.#proc = proc;
-        const chunks = [];
-        proc.stdout.on("data", (chunk) => {
-            chunks.push(chunk);
-        });
-        proc.stderr.on("data", (chunk) => {
-            process.stderr.write(`[AudioFeeder] ${chunk.toString().trim()}\n`);
-        });
-        proc.on("close", () => {
-            this.#proc = null;
-            if (!this.#active)
-                return;
-            const fullBuf = Buffer.concat(chunks);
-            if (fullBuf.length >= 4) {
-                const numFloats = Math.floor(fullBuf.length / 4);
-                const fullFloats = new Float32Array(numFloats);
-                const srcView = new Uint8Array(fullBuf.buffer, fullBuf.byteOffset, numFloats * 4);
-                const dstView = new Uint8Array(fullFloats.buffer, fullFloats.byteOffset, numFloats * 4);
-                dstView.set(srcView);
-                audioBufferCache.set(cacheKey, fullFloats);
-                this.#samples = fullFloats;
-                vlog(`✅ [AudioFeeder] Decoded and cached audio (${numFloats} samples, ${(numFloats / this.sampleRate).toFixed(1)}s) from ${this.source}`);
-            }
-            else {
-                vlog(`[AudioFeeder] Decode produced no audio bytes, defaulting to silence.`);
-                this.#samples = new Float32Array(chunkSamples);
-            }
-            if (!this.#emitTimer) {
-                this.#startClock(chunkSamples, chunkIntervalMs);
-            }
-        });
-        proc.on("error", (err) => {
-            verr("[AudioFeeder] ffmpeg spawn error:", err);
-            this.#proc = null;
-            if (this.#active && !this.#samples) {
-                this.#samples = new Float32Array(chunkSamples);
-                this.#startClock(chunkSamples, chunkIntervalMs);
-            }
-        });
+        proc.on("close", code => { this.#proc = null; if (code === 0) try { fs.renameSync(pcm + ".tmp", pcm) } catch { } open(); });
+        proc.on("error", err => { verr("[AudioFeeder] ffmpeg spawn error:", err); this.#proc = null; open(); });
     };
+    #fd = null;
+    #size = 0;
+    #pos = 0;
     #startClock = (chunkSamples, chunkIntervalMs) => {
         if (this.#emitTimer || !this.#active)
             return;
@@ -143,7 +97,15 @@ export class AudioFeeder {
         const frame = new Float32Array(chunkSamples);
         const audio = this.#samples;
         let finished = false;
-        if (audio && audio.length > 0) {
+        if (this.#fd !== null && this.#size >= 4) {
+            const buf = Buffer.from(frame.buffer); let got = 0;
+            while (got < buf.length) {
+                const n = fs.readSync(this.#fd, buf, got, buf.length - got, this.#pos);
+                got += n; this.#pos += n;
+                if (this.#pos >= this.#size - 3 || n === 0) { if (this.loop) this.#pos = 0; else { finished = true; break; } }
+            }
+        }
+        else if (audio && audio.length > 0) {
             for (let i = 0; i < chunkSamples; i++) {
                 if (this.#playhead < audio.length) {
                     frame[i] = audio[this.#playhead];
@@ -189,6 +151,7 @@ export class AudioFeeder {
             catch { }
             this.#proc = null;
         }
+        if (this.#fd !== null) { try { fs.closeSync(this.#fd) } catch { } this.#fd = null; }
         this.#samples = null;
         this.#playhead = 0;
         this.#nextEmitAtMs = 0;

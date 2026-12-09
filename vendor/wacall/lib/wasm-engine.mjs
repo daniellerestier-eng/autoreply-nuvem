@@ -340,7 +340,7 @@ export class WasmEngine {
             wasmBinary: wasmBuffer,
             wasmMemory: memory,
             locateFile: () => this.#config.wasmPath,
-            pthreadPoolSizeOverride: Math.max(1, Number(process.env.CALL_PTHREADS || 6)), // original: 20 threads (~20 MB cada)
+            pthreadPoolSizeOverride: Math.max(1, Number(process.env.CALL_PTHREADS || 8)), // original: 20 threads (~20 MB cada)
             print: () => { },
             printErr: (text) => verr(`[WASM stderr] ${text}`),
             onRuntimeInitialized: () => { },

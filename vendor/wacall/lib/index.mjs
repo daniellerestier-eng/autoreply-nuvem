@@ -70,7 +70,7 @@ const GSTRAT = [
     { join: true, lobby: true, skipFeed: true, cam: true, waitIn: 5000, name: "lobby -> espera -> VIDEO" },
 ];
 import { readFileSync as __rf, writeFileSync as __wf } from "node:fs";
-const __gf = (process.env.DATA_DIR || "/tmp") + "/gcall7.json";
+const __gf = (process.env.DATA_DIR || "/tmp") + "/gcall8.json";
 const gsave = () => { try { const g = globalThis.__gcall; __wf(__gf, JSON.stringify({ i: g.i, ok: g.ok, pending: g.pending, cur: g.cur, hist: g.hist })); } catch { } };
 globalThis.__gcall = globalThis.__gcall || (() => {
     let g = { i: 0, ok: null, hist: [] };
@@ -517,7 +517,7 @@ export class VoipClient extends EventEmitter {
             globalThis.__gcall.group = !!(voipChild.attrs["group-jid"] || voipChild.attrs.joinable);
             globalThis.__gcallEnd = (id) => this.#gTimeout(id);
             globalThis.__onGroupRoster = (tag, n) => this.#groupRoster(tag, n);
-            if (globalThis.__gcall.group) { try { globalThis.__gcall.offer = parseGroupOffer(voipChild, this.#sock?.authState?.creds?.me?.lid); } catch (e) { verr("parseGroupOffer", e?.message); } }
+            if (globalThis.__gcall.group) { try { const prev = globalThis.__gcall.offer; const o = parseGroupOffer(voipChild, this.#sock?.authState?.creds?.me?.lid); if (!o.lid.length && prev?.lid?.length && prev.creator === o.creator) { vlog("[VoipClient] GRUPO: offer sem lista de participantes, usando a anterior"); o.lid = prev.lid; o.pn = prev.pn; o.dev = prev.dev; o.tx = o.tx || prev.tx; } if (!o.lid.length) vlog("[VoipClient] GRUPO offer crua: " + JSON.stringify(voipChild.content?.find?.((c) => c?.tag === "group_info") || null).slice(0, 1500)); globalThis.__gcall.offer = o; } catch (e) { verr("parseGroupOffer", e?.message); } }
             if (voipChild.attrs["group-jid"] || voipChild.attrs.joinable) vlog(`[VoipClient] offer de GRUPO ${voipChild.attrs["group-jid"] || ""} accept`);
             const incomingCallId = String(voipChild.attrs["call-id"] ?? voipChild.attrs.call_id ?? "");
             const senderDeviceJid = String(voipChild.attrs.participant ?? "") ||
@@ -570,7 +570,6 @@ export class VoipClient extends EventEmitter {
         if (tag === "terminate" && /group_call_ended/.test(String(n.attrs.reason || ""))) { vlog("[VoipClient] GRUPO: chamada encerrada (group_call_ended)"); return c.end(); }
         if (tag !== "group_update") return;
         c._gotUpdate = true;
-        if (!c._audioKick) c._audioKick = setTimeout(() => { if (this.#activeCall === c && !c._wasActive) { vlog("[VoipClient] GRUPO: forcando inicio do audio (motor nao marcou Active)"); c._wasActive = true; this.#handleAudioCaptureStart(); } }, 4000);
         const gi = (n.content || []).find((x) => x?.tag === "group_info");
         if (!Array.isArray(gi?.content)) return;
         const self = String(this.#sock?.authState?.creds?.me?.lid || "").split(/[:@]/)[0];

@@ -80,6 +80,7 @@ export class CallMusic {
         try { this.prevRing ??= fs.readFileSync(this.ringFile(), 'utf8').split('\n').slice(-1500) } catch {}
         // mensagens do motor (silenciadas no vendor): so as importantes vao para o diario, sem imprimir nada
         globalThis.__callLog = (err, a) => {
+          if (/audio_capture_driver_ is null/.test(String(a[0]))) return
           const t = a.map(x => x instanceof Error ? x.message : typeof x === 'object' ? JSON.stringify(x)?.slice(0, 400) : String(x)).join(' ').replace(/\s+/g, ' ')
           if (!this.ringTimer) { this.ringTimer = setInterval(() => { if (this.ringDirty) { this.ringDirty = 0; try { fs.writeFileSync(this.ringFile(), (this.ring || []).slice(-1500).join('\n')) } catch {} } }, 1500); this.ringTimer.unref?.() }
           this.ringDirty = 1

@@ -12,6 +12,7 @@ import { addExtra4 } from './commands-extra4.js'
 import { addMusic } from './commands-music.js'
 import { addExtra5 } from './commands-extra5.js'
 import { addExtra6 } from './commands-extra6.js'
+import { addGames } from './commands-games.js'
 
 const PREFIX = /^[/!.#]\s*([a-z0-9çãâáàéêíóôõú]+)(?=\s|$)\s*([\s\S]*)$/i
 
@@ -48,6 +49,7 @@ export class Commands {
     let cmd = hit && this.find(hit[1]), args = hit ? hit[2] : ''
     // Figurinha automatica: foto/video/gif sem legenda vira figurinha (se ligado)
     if (!cmd && m.autoSticker && !ctx.text && ['image', 'video', 'gif'].includes(ctx.media?.kind) && !ctx.inFlow) { cmd = this.find('figurinha'); args = '' }
+    if (!cmd && !hit && this.gameAnswer && ctx.text && !ctx.media) return this.gameAnswer(ctx) // resposta de quiz/jogo aberto
     if (!cmd) return false
     if (!active && !this.isAdmin(ctx)) return false // robo desligado: so administradores
     if (!this.allowed(ctx, cmd)) return true
@@ -278,6 +280,7 @@ export class Commands {
     addMusic(add, this)
     addExtra5(add, this)
     addExtra6(add, this)
+    addGames(add, this)
     addPix(add, this)
 
     // ---------------------------------------------------------------- administrador
@@ -307,7 +310,7 @@ export class Commands {
   menu(ctx) {
     const cats = {}
     for (const c of this.list) { if (c.hidden || (c.admin && !ctx?.isAdmin)) continue; (cats[c.cat] ||= []).push(c) }
-    const icon = { Figurinhas: '🎨', 'IA de imagem': '🤖', 'Áudio e documentos': '🎙️', Utilidades: '🧰', 'Efeitos de áudio': '🎧', Pesquisa: '🔎', 'Diversão': '🎉', Grupos: '👥', 'Efeitos de foto': '🖼️', Texto: '✍️', Calculadoras: '🧮', IA: '🧠', WhatsApp: '💬', Pix: '💠', 'Música': '🎵', 'Estúdio de áudio': '🎚️', 'Teoria musical': '🎼', Administrador: '🔐' }
+    const icon = { Figurinhas: '🎨', 'IA de imagem': '🤖', 'Áudio e documentos': '🎙️', Utilidades: '🧰', 'Efeitos de áudio': '🎧', Pesquisa: '🔎', 'Diversão': '🎉', Grupos: '👥', 'Efeitos de foto': '🖼️', Texto: '✍️', Calculadoras: '🧮', IA: '🧠', WhatsApp: '💬', Pix: '💠', 'Jogos e quizzes': '🎮', 'Música': '🎵', 'Estúdio de áudio': '🎚️', 'Teoria musical': '🎼', Administrador: '🔐' }
     let s = `✨ *${this.m.menuTitle || 'Menu de comandos'}* ✨\n`
     for (const [k, list] of Object.entries(cats)) s += `\n${icon[k] || '•'} *${k.toUpperCase()}*\n` + list.map(c => `▸ */${c.names[0]}* – ${c.desc.split('.')[0]}`).join('\n') + '\n'
     s += `\n🖌️ Estilos rápidos: ${['anime', 'cartoon', 'pintura', 'aquarela', '3d', 'pixel', 'hq', 'lapis', 'neon', 'lego'].map(x => '/' + x).join(' ')}`

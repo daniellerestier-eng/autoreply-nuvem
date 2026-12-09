@@ -102,7 +102,7 @@ export function addExtra5(add, c) {
     const logo = t.strBadge || t.strTeamBadge
     if (logo) await ctx.reply.image(await sharp(await buf(logo)).flatten({ background: '#fff' }).resize(600, 600, { fit: 'contain', background: '#fff' }).jpeg().toBuffer(), cap); else await ctx.reply.text(cap)
   })
-  add(['proximojogo', 'jogos', 'agenda'], 'Pesquisa', 'Próximos jogos e últimos resultados de um time.', '/proximojogo Palmeiras', async (ctx, a) => {
+  add(['proximojogo', 'proximosjogos', 'agenda'], 'Pesquisa', 'Próximos jogos e últimos resultados de um time.', '/proximojogo Palmeiras', async (ctx, a) => {
     const t = await team(a)
     const [nx, ls] = await Promise.all([json(`https://www.thesportsdb.com/api/v1/json/123/eventsnext.php?id=${t.idTeam}`).catch(() => ({})), json(`https://www.thesportsdb.com/api/v1/json/123/eventslast.php?id=${t.idTeam}`).catch(() => ({}))])
     const f = e => new Date(`${e.dateEvent}T${e.strTime || '00:00:00'}Z`).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })

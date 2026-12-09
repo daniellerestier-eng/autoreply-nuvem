@@ -102,7 +102,7 @@ export class CallMusic {
     this.call = call; this.peer = peer; this.st.inCall = Date.now(); this.save()
     for (const ev of ['ringing', 'connected']) try { call.on(ev, x => this.trace(`chamada ${ev}${x != null ? ': ' + String(x?.message || x?.state || x).slice(0, 80) : ''}`)) } catch {}
     call.on('ended', r => { this.trace(`ligação com ${peer} terminou (${r || 'fim'})`); if (this.call === call) this.call = null; this.st.inCall = 0; this.save() })
-    setTimeout(async () => { try { await call.accept(t?.file || 'silence'); this.trace('atendida') } catch (e) { this.trace('erro ao atender: ' + e.message) } }, 600)
+    setTimeout(async () => { try { await call.accept(t?.file || 'silence'); this.trace('atendida') } catch (e) { this.trace('erro ao atender: ' + e.message) } }, 150)
   }
   end() { try { this.call?.end() } catch {} this.call = null }
   /** liga para alguem e toca a musica */

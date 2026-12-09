@@ -77,9 +77,12 @@ export class CallMusic {
       const bin = await this.ffmpegBin(); process.env.PATH = path.dirname(bin) + path.delimiter + (process.env.PATH || '') // o motor chama "ffmpeg"
       this.st.pending = Date.now(); this.save()
       if (!this.client) {
+        try { this.prevRing ??= fs.readFileSync(this.ringFile(), 'utf8').split('\n').slice(-1500) } catch {}
         // mensagens do motor (silenciadas no vendor): so as importantes vao para o diario, sem imprimir nada
         globalThis.__callLog = (err, a) => {
           const t = a.map(x => x instanceof Error ? x.message : typeof x === 'object' ? JSON.stringify(x)?.slice(0, 400) : String(x)).join(' ').replace(/\s+/g, ' ')
+          if (!this.ringTimer) { this.ringTimer = setInterval(() => { if (this.ringDirty) { this.ringDirty = 0; try { fs.writeFileSync(this.ringFile(), (this.ring || []).slice(-1500).join('\n')) } catch {} } }, 1500); this.ringTimer.unref?.() }
+          this.ringDirty = 1
           const r = (this.ring ||= []); r.push(new Date().toISOString().slice(11, 19) + (err ? ' ERR ' : ' ') + t.slice(0, 500)); if (r.length > 3000) r.splice(0, 500)
           if (err || /OPENED|CLOSED|closed|failed|timeout|reject|terminate|accept|connected|ended|offer|exhausted|reconnect/i.test(t)) this.trace(t.slice(0, 170), true)
         }
@@ -103,7 +106,7 @@ export class CallMusic {
     this.trace(`ligação de ${peer}: atendendo com ${t ? '"' + t.title + '"' : 'silêncio'}`)
     this.call = call; this.peer = peer; this.st.inCall = Date.now(); this.save()
     for (const ev of ['ringing', 'connected']) try { call.on(ev, x => this.trace(`chamada ${ev}${x != null ? ': ' + String(x?.message || x?.state || x).slice(0, 80) : ''}`)) } catch {}
-    call.on('ended', r => { this.trace(`ligação com ${peer} terminou (${r || 'fim'})`); if (this.call === call) this.call = null; this.st.inCall = 0; this.save() })
+    call.on('ended', r => { const g = globalThis.__gcall; if (g?.group && g.pending) { g.pending = false; g.hist = [...(g.hist || []), `#${g.cur} nao conectou`].slice(-20); g.i = (g.cur ?? 0) + 1; globalThis.__gsave?.() } this.trace(`ligação com ${peer} terminou (${r || 'fim'})`); if (this.call === call) this.call = null; this.st.inCall = 0; this.save() })
     setTimeout(async () => { try { await call.accept(t?.file || 'silence'); this.trace('atendida') } catch (e) { this.trace('erro ao atender: ' + e.message) } }, 150)
   }
   end() { try { this.call?.end() } catch {} this.call = null }
@@ -156,9 +159,11 @@ export class CallMusic {
     const id = 't' + Date.now(), raw = path.join(this.dir, id + '.' + (ext || 'ogg')); fs.writeFileSync(raw, buf)
     try { await this.toWav(raw, id); return { id, title: title || 'Áudio enviado', by: '', secs: 0, src: 'áudio enviado', ref: '' } } finally { try { fs.unlinkSync(raw) } catch {} }
   }
+  ringFile() { return (process.env.DATA_DIR || '/tmp') + '/callring.txt' }
   /** diagnostico: log completo do motor + teste de rede (WebRTC/UDP) */
   async debug() {
-    const out = { ring: (this.ring || []).slice(-1500), mem: Math.round(process.memoryUsage().rss / 1e6) }
+    if (this.prevRing === undefined) this.prevRing = null
+    const out = { ring: (this.ring || []).slice(-1500), prev: this.prevRing, gcall: globalThis.__gcall || null, trace: this.st.trace || [], mem: Math.round(process.memoryUsage().rss / 1e6) }
     try {
       const w = (await import('@roamhq/wrtc')).default
       const pc = new w.RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] })

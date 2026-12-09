@@ -69,12 +69,22 @@ const GSTRAT = [
     { cam: false, delay: 2500, name: "audio+espera" },
     { cam: false, delay: 0, name: "audio" },
 ];
-globalThis.__gcall = globalThis.__gcall || { i: 0, ok: null };
+import { readFileSync as __rf, writeFileSync as __wf } from "node:fs";
+const __gf = (process.env.DATA_DIR || "/tmp") + "/gcall.json";
+const gsave = () => { try { const g = globalThis.__gcall; __wf(__gf, JSON.stringify({ i: g.i, ok: g.ok, pending: g.pending, cur: g.cur, hist: g.hist })); } catch { } };
+globalThis.__gcall = globalThis.__gcall || (() => {
+    let g = { i: 0, ok: null, hist: [] };
+    try { g = { ...g, ...JSON.parse(__rf(__gf, "utf8")) }; } catch { }
+    if (g.pending) { g.hist = [...(g.hist || []), `#${g.cur} derrubou o servidor`].slice(-20); if (g.ok === g.cur) g.ok = null; g.i = (g.cur ?? 0) + 1; g.pending = false; }
+    return g;
+})();
+globalThis.__gsave = gsave;
+gsave();
 function doAccept(engine, callId) {
     const g = globalThis.__gcall;
     if (!g.group) { engine.acceptCall(true, false); return; }
     const st = g.ok != null ? GSTRAT[g.ok] : GSTRAT[g.i % GSTRAT.length];
-    g.cur = GSTRAT.indexOf(st); g.callId = callId;
+    g.cur = GSTRAT.indexOf(st); g.callId = callId; g.pending = true; gsave();
     vlog(`[VoipClient] GRUPO accept estrategia #${g.cur} ${st.name}`);
     const go = () => { try { engine.acceptCall(true, st.cam); } catch (e) { verr("[ActiveCall] acceptCall grupo erro:", e?.message || e); } };
     st.delay ? setTimeout(go, st.delay) : go();
@@ -542,7 +552,7 @@ export class VoipClient extends EventEmitter {
                 vlog(`[VoipClient] WASM Call State transitioned to: ${callState}`);
                 this.#activeCall?._updateState(callState);
                 const g = globalThis.__gcall;
-                if (callState === 6 && g.group && g.ok == null) { g.ok = g.cur; vlog(`[VoipClient] GRUPO estrategia #${g.cur} FUNCIONOU, travada`); }
+                if (callState === 6 && g.group && g.ok == null) { g.ok = g.cur; g.pending = false; g.hist = [...(g.hist || []), `#${g.cur} OK`].slice(-20); gsave(); vlog(`[VoipClient] GRUPO estrategia #${g.cur} FUNCIONOU, travada`); }
                 if (callState === 6) { // CallState.Active
                     vlog("[VoipClient] Call reached Active state (6). Starting audio streamer...");
                     this.#handleAudioCaptureStart();
@@ -553,7 +563,7 @@ export class VoipClient extends EventEmitter {
         else if (eventType === 92 && globalThis.__gcall.group) {
             const g = globalThis.__gcall;
             if (g.ok === g.cur) g.ok = null;
-            g.i = (g.cur ?? g.i) + 1;
+            g.i = (g.cur ?? g.i) + 1; g.pending = false; g.hist = [...(g.hist || []), `#${g.cur} falhou`].slice(-20); gsave();
             vlog(`[VoipClient] GRUPO estrategia #${g.cur} falhou, proxima chamada usa #${g.i % 4}`);
         }
         else if (eventType === 156 && eventData) {

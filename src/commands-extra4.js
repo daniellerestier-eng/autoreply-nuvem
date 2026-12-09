@@ -138,7 +138,7 @@ export function addExtra4(add, c) {
     if (out.length < 1500) throw E('Esse trecho ficou vazio: o áudio é mais curto que o início que você pediu.')
     await ctx.reply.audio(out)
   }, { heavy: true })
-  add(['telefone', 'ligacao', 'orelhao'], 'Efeitos de áudio', 'Voz de ligação telefônica antiga.', 'responda um áudio com /telefone', async ctx => {
+  add(['telefone', 'vozdetelefone', 'orelhao'], 'Efeitos de áudio', 'Voz de ligação telefônica antiga.', 'responda um áudio com /telefone', async ctx => {
     const x = await media(ctx, ['audio', 'video'], '*Responda um áudio* com /telefone.')
     await ctx.reply.audio(await voice(x.buf, x.ext, 'highpass=f=400,lowpass=f=3000,acompressor=threshold=-20dB:ratio=6,volume=1.6,aresample=8000,aresample=48000'))
   }, { heavy: true })

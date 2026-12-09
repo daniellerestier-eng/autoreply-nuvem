@@ -67,6 +67,7 @@ export class WhatsApp {
       this.state = 'open'; this.qr = null; this.qrRaw = null; this.retries = 0; this.connectedAt = Date.now()
       this.me = { id: jidNormalizedUser(this.sock.user?.id || ''), name: this.sock.user?.name || '' }
       this.log.info(`✅ WhatsApp conectado: ${this.me.id.split('@')[0]}`)
+      try { this.onOpen?.(this.sock) } catch (e) { this.log.warn('onOpen: ' + e.message) }
     }
     if (connection === 'close') {
       const code = lastDisconnect?.error?.output?.statusCode

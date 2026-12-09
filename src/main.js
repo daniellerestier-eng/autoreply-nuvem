@@ -10,12 +10,13 @@ import { Engine } from './engine.js'
 import { Lines } from './lines.js'
 import { Commands } from './commands.js'
 import { Pix } from './pix.js'
+import { CallMusic } from './callmusic.js'
 import { whisperFiles } from './media/whisper.js'
 import { Studio } from './media/studio.js'
 import { startHttp } from './server.js'
 import { openKv } from './kv.js'
 
-const VERSION = '3.3.2'
+const VERSION = '3.4.0'
 const DATA = path.resolve(process.env.DATA_DIR || './data')
 fs.mkdirSync(DATA, { recursive: true })
 const log = makeLog()
@@ -67,6 +68,10 @@ commands.pix = new Pix({ cfg, db, log,
   send: async (k, content) => { if (k.startsWith('test:')) { testOut.get(k)?.push(content.image ? { type: 'image', caption: content.caption } : { type: 'text', text: content.text }); return true } return lines.route(k).sendRaw(k, content) },
   ownerKey: () => lines.main()?.me?.id || '' })
 commands.pix.watch()
+// musica na ligacao: o motor so sobe se estiver ligado (/ligacao on), a cada conexao do numero principal
+commands.callmusic = new CallMusic({ db, log, dataDir: DATA })
+commands.sockOf = () => lines.main()?.sock
+wa.onOpen = sock => commands.callmusic.attach(sock).catch(() => {})
 setTimeout(() => whisperFiles().then(() => log.info('🎙️ Transcrição local pronta (sem limite)')).catch(e => log.warn('modelo de voz: ' + e.message)), 20_000).unref?.()
 
 startHttp({ port: +(process.env.PORT || 80), getToken: () => token, claim: async () => { if (token) return null; const t = newToken(); await saveToken(t); log.info('Senha criada pelo app'); return t }, wa, lines, cfg, db, engine, commands, studio, log, version: VERSION })
@@ -75,7 +80,7 @@ startHttp({ port: +(process.env.PORT || 80), getToken: () => token, claim: async
 const PUBLIC = process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL
 if (PUBLIC) setInterval(() => fetch(PUBLIC + '/health').catch(() => {}), 10 * 60_000).unref()
 
-const bye = () => { try { db.s.flush(); cfg.s.flush() } catch {} setTimeout(() => process.exit(0), 300) }
+const bye = () => { try { const st = db.d.callMusic; if (st) { st.pending = 0; st.inCall = 0 } db.s.flush(); cfg.s.flush() } catch {} setTimeout(() => process.exit(0), 300) }
 process.on('SIGTERM', bye); process.on('SIGINT', bye)
 process.on('unhandledRejection', e => log.error('erro: ' + (e?.message || e)))
 log.info(`AutoReply Nuvem v${VERSION} iniciado. Dados em ${DATA}`)

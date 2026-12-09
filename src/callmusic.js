@@ -73,6 +73,10 @@ export class CallMusic {
     if (this.note && this.sock) { const n = this.note; this.note = null; this.sock.sendMessage(n.jid, { text: n.text }).catch(() => {}) }
     if (!this.st.on || !this.sock) return
     if (this.starting) return this.starting
+    // enquanto o motor carrega (~40s), guarda as ligacoes que chegarem e entrega quando ficar pronto
+    const ws = this.sock.ws, buf = []
+    const hold = node => { const ch = Array.isArray(node?.content) ? node.content[0] : null; if (ch && /^(offer|terminate|group_update)$/.test(ch.tag)) buf.push({ node, t: Date.now(), tag: ch.tag, id: String(ch.attrs?.['call-id'] || '') }) }
+    try { ws?.on?.('CB:call', hold) } catch {}
     this.starting = (async () => {
       const bin = await this.ffmpegBin(); process.env.PATH = path.dirname(bin) + path.delimiter + (process.env.PATH || '') // o motor chama "ffmpeg"
       this.st.pending = Date.now(); this.save()
@@ -93,6 +97,10 @@ export class CallMusic {
       }
       await this.client.attach(this.sock)
       this.trace('motor de chamadas pronto')
+      try { ws?.off?.('CB:call', hold) } catch {}
+      const ended = new Set(buf.filter(x => x.tag === 'terminate').map(x => x.id))
+      const late = buf.filter(x => x.tag === 'offer' && !ended.has(x.id) && Date.now() - x.t < 45_000)
+      for (const x of late) { this.trace('entregando ligacao que chegou durante o carregamento'); try { this.client.feedCallNode?.(x.node) } catch (e) { this.trace('replay falhou: ' + e.message) } }
       setTimeout(() => { this.st.pending = 0; this.save() }, 3 * 60_000).unref?.()
     })().catch(e => { this.trace('motor de chamadas falhou: ' + e.message); this.st.pending = 0; this.save(); throw e }).finally(() => { this.starting = null })
     return this.starting

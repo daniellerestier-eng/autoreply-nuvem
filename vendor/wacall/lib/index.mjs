@@ -411,9 +411,11 @@ export class VoipClient extends EventEmitter {
         this.#bindSocket();
     };
     #bound = new WeakSet();
+    #onCallNode = null;
+    feedCallNode = (node) => this.#onCallNode?.(node);
     #bindSocket = () => {
         const ws = this.#sock.ws; if (!ws || this.#bound.has(ws)) return; this.#bound.add(ws); // robo: nao registrar 2x (chamada repetida)
-        this.#sock.ws?.on?.("CB:call", async (node) => {
+        this.#sock.ws?.on?.("CB:call", this.#onCallNode = async (node) => {
             vlog(`\n🔔 [VoipClient] Received CB:call stanza! Node tag: ${node?.tag}`);
             this.#checkIncomingCallTerminate(node);
             this.#checkIncomingCallOffer(node);

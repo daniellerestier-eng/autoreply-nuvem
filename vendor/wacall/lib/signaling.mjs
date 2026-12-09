@@ -15,25 +15,8 @@ let _baileysModule = null;
 const loadBaileys = async () => {
     if (_baileysModule)
         return _baileysModule;
-    try {
-        const rel = "../index.js";
-        _baileysModule = await import(rel);
-        return _baileysModule;
-    }
-    catch { }
-    try {
-        const rel2 = "./index.js";
-        _baileysModule = await import(rel2);
-        return _baileysModule;
-    }
-    catch { }
-    try {
-        _baileysModule = await import("@whiskeysockets/baileys");
-        return _baileysModule;
-    }
-    catch {
-        throw new Error("Could not load Baileys module. Make sure chama-baileys-caller or @whiskeysockets/baileys is available.");
-    }
+    _baileysModule = await import("baileys");
+    return _baileysModule;
 };
 const getNodeChildren = (node) => Array.isArray(node.content) ? node.content : [];
 const setNodeChildren = (node, children) => {

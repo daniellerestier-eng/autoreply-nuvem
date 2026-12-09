@@ -16,7 +16,7 @@ import { Studio } from './media/studio.js'
 import { startHttp } from './server.js'
 import { openKv } from './kv.js'
 
-const VERSION = '3.4.1'
+const VERSION = '3.5.0'
 const DATA = path.resolve(process.env.DATA_DIR || './data')
 fs.mkdirSync(DATA, { recursive: true })
 const log = makeLog()
@@ -80,7 +80,8 @@ startHttp({ port: +(process.env.PORT || 80), getToken: () => token, claim: async
 const PUBLIC = process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL
 if (PUBLIC) setInterval(() => fetch(PUBLIC + '/health').catch(() => {}), 10 * 60_000).unref()
 
-const bye = () => { try { const st = db.d.callMusic; if (st) { st.pending = 0; st.inCall = 0 } db.s.flush(); cfg.s.flush() } catch {} setTimeout(() => process.exit(0), 300) }
-process.on('SIGTERM', bye); process.on('SIGINT', bye)
+const bye = (code = 0) => { try { const st = db.d.callMusic; if (st) { st.pending = 0; st.inCall = 0 } db.s.flush(); cfg.s.flush() } catch {} setTimeout(() => process.exit(code), 1500) }
+commands.restart = () => bye(1) // reinicio rapido (ex.: liberar a memoria do motor de chamadas)
+process.on('SIGTERM', () => bye()); process.on('SIGINT', () => bye())
 process.on('unhandledRejection', e => log.error('erro: ' + (e?.message || e)))
 log.info(`AutoReply Nuvem v${VERSION} iniciado. Dados em ${DATA}`)

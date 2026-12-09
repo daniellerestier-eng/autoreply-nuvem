@@ -21,10 +21,40 @@ export class CallMusic {
     this.dir = path.join(dataDir || os.tmpdir(), 'callmusic'); fs.mkdirSync(this.dir, { recursive: true })
     this.client = null; this.sock = null; this.call = null; this.starting = null; this.peer = ''
     const s = this.st
+    // reinicio planejado (para baixar musica com o motor desligado): volta a ligar depois
+    if (s.resume) { s.pending = 0; s.inCall = 0 }
     // o processo anterior morreu com o motor ligado ou no meio de uma chamada: desliga por seguranca
-    if (s.on && (s.pending || s.inCall)) { s.on = false; s.crashed = Date.now(); this.log.warn('📞 Música na ligação foi desligada: o servidor reiniciou enquanto ela estava em uso (memória).') }
-    s.pending = 0; s.inCall = 0; this.save()
+    else if (s.on && (s.pending || s.inCall)) { s.on = false; s.crashed = Date.now(); this.log.warn('📞 Música na ligação foi desligada: o servidor reiniciou enquanto ela estava em uso (memória).') }
+    if (s.resume) s.on = false
+    s.pending = 0; s.inCall = 0; s.list ||= []; this.save()
+    this.note = null
+    this.prepared = new Promise(r => setTimeout(r, 2000)).then(() => this.prepare()).catch(e => this.log.warn('📞 preparar playlist: ' + e.message))
   }
+  /** com o motor DESLIGADO (pouca memoria): baixa o pedido pendente e as musicas da playlist que sumiram */
+  async prepare() {
+    const s = this.st, job = s.job
+    if (job) {
+      s.job = null; this.save()
+      try {
+        const t = job.b64 ? await this.fromBuffer(Buffer.from(job.b64, 'base64'), job.ext, job.title) : await this.find(job.q)
+        this.add(t); this.note = { jid: job.jid, text: `✅ *${t.title}* baixada e tocando na ligação${s.resume ? ' (motor religado)' : ''}.` }
+      } catch (e) { this.note = { jid: job.jid, text: '❌ Não consegui baixar: ' + (e.userMsg || e.message).slice(0, 300) } }
+    }
+    for (const t of s.list) if (!fs.existsSync(this.file(t)) && t.ref) try { await this.fetchRef(t) } catch (e) { this.log.warn(`📞 rebaixar "${t.title}": ${e.message.slice(0, 120)}`) }
+    s.list = s.list.filter(t => fs.existsSync(this.file(t)) || t.ref)
+    if (s.resume) { s.resume = 0; s.on = true }
+    this.save()
+  }
+  file(t) { return path.join(this.dir, t.id + '.wav') }
+  /** a musica atual da playlist */
+  add(t) { const s = this.st; s.list = s.list.filter(x => x.id !== t.id && !(t.ref && x.ref === t.ref)); s.list.push(t); while (s.list.length > 10) { const x = s.list.shift(); try { fs.unlinkSync(this.file(x)) } catch {} } s.cur = t.id; this.save(); return t }
+  remove(i) { const s = this.st, [x] = s.list.splice(i, 1); if (!x) return null; try { fs.unlinkSync(this.file(x)) } catch {} if (s.cur === x.id) s.cur = s.list.at(-1)?.id; this.save(); return x }
+  async fetchRef(t) {
+    if (t.ref.startsWith('dz:')) { const d = await (await fetch('https://api.deezer.com/track/' + t.ref.slice(3), { signal: AbortSignal.timeout(15000) })).json(); const mp3 = path.join(this.dir, t.id + '.mp3'); fs.writeFileSync(mp3, Buffer.from(await (await fetch(d.preview)).arrayBuffer())); await this.toWav(mp3, t.id); fs.unlinkSync(mp3); return }
+    await this.download(t.ref, t.id)
+  }
+  /** o motor de chamadas esta carregado neste processo (memoria cheia: nao da para baixar junto) */
+  get heavy() { return !!this.client }
   get st() { return (this.db.d.callMusic ||= { on: false, track: null }) }
   save() { this.db.save?.() }
 
@@ -33,6 +63,8 @@ export class CallMusic {
   /** liga o motor no socket atual (chamado ao ligar e a cada reconexao) */
   async attach(sock) {
     this.sock = sock || this.sock
+    await this.prepared
+    if (this.note && this.sock) { const n = this.note; this.note = null; this.sock.sendMessage(n.jid, { text: n.text }).catch(() => {}) }
     if (!this.st.on || !this.sock) return
     if (this.starting) return this.starting
     this.starting = (async () => {
@@ -65,9 +97,9 @@ export class CallMusic {
   async dial(num) { if (!this.client) throw new Error('Ligue antes com /ligacao on'); const c = await this.client.call(num, { audioSource: this.track()?.file || 'silence', durationMs: 30 * 60_000 }); this.call = c; this.peer = num; this.st.inCall = Date.now(); this.save(); c.on('ended', () => { if (this.call === c) this.call = null; this.st.inCall = 0; this.save() }); return c }
 
   // ------------------------------------------------------------------ musicas
-  track() { const t = this.st.track; return t && fs.existsSync(t.file) ? t : null }
-  /** escolhe a musica: troca na hora se houver chamada em andamento */
-  use(t) { this.st.track = t; this.save(); if (this.client) { const live = this.client.setAudio(t.file); return live } return false }
+  track() { const s = this.st, t = s.list.find(x => x.id === s.cur); return t && fs.existsSync(this.file(t)) ? { ...t, file: this.file(t) } : null }
+  /** escolhe a musica da playlist: troca na hora se houver chamada em andamento */
+  use(t) { if (t.id !== this.st.cur || !this.st.list.some(x => x.id === t.id)) this.add(t); const f = this.file(t); if (this.client && fs.existsSync(f)) return this.client.setAudio(f); return false }
   async ytdlp() {
     const exe = path.join(this.dir, 'yt-dlp')
     if (fs.existsSync(exe) && fs.statSync(exe).size > 1e6) return exe
@@ -78,8 +110,13 @@ export class CallMusic {
   async toWav(input, name) {
     const out = path.join(this.dir, name + '.wav')
     await run(await this.ffmpegBin(), ['-y', '-hide_banner', '-loglevel', 'error', '-i', input, '-t', '720', '-vn', '-af', 'loudnorm=I=-16:TP=-1.5', '-ac', '1', '-ar', '16000', out], 180_000)
-    for (const f of fs.readdirSync(this.dir)) if (f.endsWith('.wav') && f !== path.basename(out) && f !== path.basename(this.st.track?.file || '')) try { fs.unlinkSync(path.join(this.dir, f)) } catch {} // guarda so a atual e a nova
     return out
+  }
+  async download(target, id, onTitle = () => {}) {
+    const exe = await this.ytdlp(), tmpl = path.join(this.dir, id + '.%(ext)s')
+    const info = JSON.parse((await run(exe, ['--no-playlist', '--no-warnings', '-f', 'bestaudio/best', '--match-filter', 'duration < 1200', '--max-filesize', '60M', '-o', tmpl, '--print-json', '--no-simulate', '--extractor-retries', '2', '--socket-timeout', '20', target], 240_000)).trim().split('\n').pop())
+    const raw = fs.readdirSync(this.dir).find(f => f.startsWith(id + '.') && !f.endsWith('.wav')); if (!raw) throw new Error('não baixou')
+    onTitle(info.title); await this.toWav(path.join(this.dir, raw), id); fs.unlinkSync(path.join(this.dir, raw)); return info
   }
   /** busca por nome ou link no YouTube; se falhar, SoundCloud; se falhar, previa de 30 s da Deezer */
   async find(q, onStep = () => {}) {
@@ -88,12 +125,8 @@ export class CallMusic {
     for (const [src, target] of tries) {
       try {
         onStep(`🔎 Procurando no ${src}...`)
-        const exe = await this.ytdlp(), tmpl = path.join(this.dir, id + '.%(ext)s')
-        const info = JSON.parse((await run(exe, ['--no-playlist', '--no-warnings', '-f', 'bestaudio/best', '--match-filter', 'duration < 1200', '--max-filesize', '60M', '-o', tmpl, '--print-json', '--no-simulate', '--extractor-retries', '2', '--socket-timeout', '20', target], 240_000)).trim().split('\n').pop())
-        const raw = fs.readdirSync(this.dir).find(f => f.startsWith(id + '.') && !f.endsWith('.wav')); if (!raw) throw new Error('não baixou')
-        onStep(`🎚️ Preparando "${info.title}"...`)
-        const file = await this.toWav(path.join(this.dir, raw), id); fs.unlinkSync(path.join(this.dir, raw))
-        return { file, title: info.title, by: info.uploader || info.channel || '', secs: Math.round(info.duration || 0), src: isUrl ? (info.extractor_key || 'link') : src, url: info.webpage_url || '' }
+        const info = await this.download(target, id, n => onStep(`🎚️ Preparando "${n}"...`))
+        return { id, title: info.title, by: info.uploader || info.channel || '', secs: Math.round(info.duration || 0), src: isUrl ? (info.extractor_key || 'link') : src, url: info.webpage_url || '', ref: info.webpage_url || target }
       } catch (e) { errs.push(`${src}: ${e.message.slice(0, 120)}`); this.log.warn(`📞 ${src}: ${e.message.slice(0, 200)}`) }
     }
     // reserva: previa da Deezer (30 s, repete na ligacao)
@@ -101,15 +134,15 @@ export class CallMusic {
     const d = (await (await fetch(`https://api.deezer.com/search?q=${encodeURIComponent(q)}&limit=5`, { signal: AbortSignal.timeout(15000) })).json()).data?.find(x => x.preview)
     if (!d) throw Object.assign(new Error('Não achei essa música.\n' + errs.join('\n')), { userMsg: 'Não achei essa música em nenhum lugar. 😕' })
     const mp3 = path.join(this.dir, id + '.mp3'); fs.writeFileSync(mp3, Buffer.from(await (await fetch(d.preview)).arrayBuffer()))
-    const file = await this.toWav(mp3, id); fs.unlinkSync(mp3)
-    return { file, title: d.title, by: d.artist.name, secs: 30, src: 'Deezer (prévia de 30 s)', url: d.link, note: errs.join(' · ') }
+    await this.toWav(mp3, id); fs.unlinkSync(mp3)
+    return { id, title: d.title, by: d.artist.name, secs: 30, src: 'Deezer (prévia de 30 s)', url: d.link, ref: 'dz:' + d.id, note: errs.join(' · ') }
   }
   async fromBuffer(buf, ext, title) {
     const id = 't' + Date.now(), raw = path.join(this.dir, id + '.' + (ext || 'ogg')); fs.writeFileSync(raw, buf)
-    try { const file = await this.toWav(raw, id); return { file, title: title || 'Áudio enviado', by: '', secs: 0, src: 'áudio enviado' } } finally { try { fs.unlinkSync(raw) } catch {} }
+    try { await this.toWav(raw, id); return { id, title: title || 'Áudio enviado', by: '', secs: 0, src: 'áudio enviado', ref: '' } } finally { try { fs.unlinkSync(raw) } catch {} }
   }
   status() {
     const s = this.st, t = this.track()
-    return { on: !!s.on, ready: !!this.client, inCall: !!this.call, peer: this.peer, track: t, crashed: s.crashed, mem: Math.round(process.memoryUsage().rss / 1e6) }
+    return { on: !!s.on, ready: !!this.client, inCall: !!this.call, peer: this.peer, track: t, list: s.list.map(x => ({ ...x, ok: fs.existsSync(this.file(x)) })), crashed: s.crashed, mem: Math.round(process.memoryUsage().rss / 1e6) }
   }
 }

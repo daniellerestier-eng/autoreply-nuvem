@@ -10,7 +10,7 @@ export function addCall(add, c) {
   const card = (t, extra = '') => `🎵 *Música da ligação*\n\n💿 *${t.title}*${t.by ? '\n🎤 ' + t.by : ''}${t.secs ? '\n⏱️ ' + mmss(t.secs) : ''}\n📦 ${t.src}${t.url ? '\n🔗 ' + t.url : ''}${extra ? '\n\n' + extra : ''}`
   const statusText = () => {
     const s = cm().status()
-    return `📞 *Música na ligação*\n\n${s.on ? '🟢 LIGADA – atendo as chamadas e toco a música' : '🔴 DESLIGADA'}${s.on && !s.ready ? ' (iniciando o motor...)' : ''}\n${s.inCall ? `🎙️ Em chamada agora com ${s.peer}\n` : ''}🎵 ${s.track ? `*${s.track.title}*${s.track.by ? ' – ' + s.track.by : ''}` : 'nenhuma música escolhida (fica em silêncio)'}\n💾 Memória do servidor: ${s.mem} MB${s.crashed ? `\n⚠️ Foi desligada sozinha em ${new Date(s.crashed).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} porque o servidor reiniciou (falta de memória).` : ''}\n\n• /ligacao on · /ligacao off\n• /tocarligacao nome ou link (ou responda um áudio)\n• /desligarchamada · /ligar número`
+    return `📞 *Música na ligação*\n\n${s.on ? '🟢 LIGADA – atendo as chamadas e toco a música' : '🔴 DESLIGADA'}${s.on && !s.ready ? ' (iniciando o motor...)' : ''}\n${s.inCall ? `🎙️ Em chamada agora com ${s.peer}\n` : ''}🎵 ${s.track ? `*${s.track.title}*${s.track.by ? ' – ' + s.track.by : ''}` : 'nenhuma música escolhida (fica em silêncio)'}\n💾 Memória do servidor: ${s.mem} MB${s.crashed ? `\n⚠️ Foi desligada sozinha em ${new Date(s.crashed).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} porque o servidor reiniciou (falta de memória).` : ''}\n\n• /ligacao on · /ligacao off\n• /tocarligacao nome, link ou número (ou responda um áudio)\n• /playlistligacao · /proximaligacao\n• /desligarchamada · /ligar número`
   }
 
   add(['ligacao', 'atenderligacao', 'chamada'], cat, 'Liga/desliga o robô atender as ligações de voz e tocar música. Sem nada mostra o status.', '/ligacao on  ·  /ligacao off  ·  /ligacao', async (ctx, a) => {
@@ -24,16 +24,53 @@ export function addCall(add, c) {
     await ctx.reply.text(statusText())
   }, { admin: true })
 
-  add(['tocarligacao', 'musicaligacao', 'tocarnaligacao'], cat, 'Escolhe a música da ligação: nome (YouTube → SoundCloud → Deezer), link do YouTube/SoundCloud, ou responda um áudio/MP3. Se estiver em chamada, troca na hora.', '/tocarligacao Evidências Chitãozinho  ·  /tocarligacao https://youtu.be/...', async (ctx, a) => {
+  const norm = x => (x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim()
+  const lista = () => { const s = cm().status(); return s.list.length ? s.list.map((t, i) => `${t.id === cm().st.cur ? '▶️' : `${i + 1}.`} ${t.title}${t.by ? ' – ' + t.by : ''}${t.secs ? ` (${mmss(t.secs)})` : ''}${t.ok ? '' : ' ⏳'}`).join('\n') : '_(vazia)_' }
+  /** acha na playlist por numero ou por pedaco do nome */
+  const pick = a => { const l = cm().st.list; if (/^\d{1,2}$/.test(a.trim())) return l[+a - 1]; const q = norm(a); return q.length > 2 ? l.find(t => norm(t.title + ' ' + t.by).includes(q)) : null }
+  const tocar = async (ctx, t, h) => {
+    const m = cm(), swapped = m.use(t)
+    const msg = card(t, `${swapped ? '🔄 *Trocada ao vivo na chamada!*' : m.st.on ? '✅ Vai tocar na próxima ligação.' : '✅ Escolhida. Ative com */ligacao on*.'}${t.note ? '\n_(YouTube/SoundCloud bloquearam o servidor; usei a prévia)_' : ''}\n\n🎶 *Playlist* (troque com /tocarligacao número):\n${lista()}`)
+    return h ? h.update(msg) : ctx.reply.text(msg)
+  }
+
+  add(['tocarligacao', 'musicaligacao', 'tocarnaligacao'], cat, 'Escolhe a música da ligação: nome (YouTube → SoundCloud → Deezer), link, número da playlist, ou responda um áudio/MP3. Em chamada troca na hora.', '/tocarligacao Evidências Chitãozinho  ·  /tocarligacao 2  ·  /tocarligacao https://soundcloud.com/...', async (ctx, a) => {
     const m = cm(), x = [ctx.media, ctx.quoted].find(v => v && ['audio', 'video', 'document'].includes(v.kind))
-    if (!a && !x) { const t = m.track(); return ctx.reply.text(t ? card(t, 'Para trocar: */tocarligacao nome da música*') : '🎵 Nenhuma música escolhida.\nUse */tocarligacao nome da música* ou responda um áudio.') }
+    a = (a || '').trim()
+    if (!a && !x) { const t = m.track(); return ctx.reply.text((t ? card(t) : '🎵 Nenhuma música escolhida.') + `\n\n🎶 *Playlist:*\n${lista()}\n\nUse */tocarligacao nome da música*, um número da lista, ou responda um áudio.`) }
+    const old = a && !x && pick(a)
+    if (old) { if (!m.status().list.find(t => t.id === old.id)?.ok) throw E('⏳ Essa ainda está sendo baixada, espere um pouco.'); return tocar(ctx, old) }
+    if (/^\d{1,2}$/.test(a) && !x) throw E(`Não tem a música ${a} na playlist.\n\n🎶 *Playlist:*\n${lista()}`)
+    // motor carregado: a memoria do servidor nao aguenta baixar junto -> reinicia rapido, baixa com o motor parado e religa
+    if (m.heavy) {
+      if (m.call) throw E(`📞 Em chamada só dá pra trocar entre as músicas que já estão na playlist (a memória do servidor não aguenta baixar agora):\n\n${lista()}\n\nUse */tocarligacao número*. Para adicionar outra, adicione fora da chamada.`)
+      const job = { jid: ctx.chat || ctx.jid || ctx.from, q: a }
+      if (x && !a) { const buf = await x.download(); if (buf.length > 4e6) throw E('Áudio grande demais (máx. 4 MB) com o motor ligado. Desligue com /ligacao off e mande de novo.'); Object.assign(job, { b64: buf.toString('base64'), ext: extOf(x), title: x.fileName || 'Áudio enviado' }) }
+      if (!c.restart) throw E('Desligue com /ligacao off, reinicie o servidor e escolha a música.')
+      Object.assign(m.st, { job, resume: m.st.on ? 1 : 0, on: false }); m.save()
+      await ctx.reply.text(`♻️ *Baixando ${a ? `"${a.slice(0, 60)}"` : 'o áudio'}...*\n\nPara caber na memória, o robô reinicia rapidinho (≈1 min), baixa a música com o motor de chamadas parado e religa sozinho. Te aviso aqui quando estiver pronta! 🎵`)
+      setTimeout(() => c.restart(), 2500); return
+    }
     const h = await live(ctx)('🎵 Buscando a música... ⏳')
     let t
     if (x && !a) { await h.update('🎚️ Preparando o seu áudio...'); t = await m.fromBuffer(await x.download(), extOf(x), x.fileName || 'Áudio enviado') }
     else t = await m.find(a, s => h.update(`🎵 *${a.slice(0, 60)}*\n\n${s}`).catch(() => {}))
-    const swapped = m.use(t)
-    await h.update(card(t, `${swapped ? '🔄 *Trocada ao vivo na chamada!*' : m.st.on ? '✅ Vai tocar na próxima ligação.' : '✅ Escolhida. Ative com */ligacao on*.'}${t.note ? '\n_(YouTube/SoundCloud bloquearam o servidor; usei a prévia)_' : ''}`))
+    await tocar(ctx, t, h)
   }, { admin: true, heavy: true })
+
+  add(['playlistligacao', 'listaligacao', 'musicasligacao'], cat, 'Mostra as músicas guardadas para a ligação (até 10).', '/playlistligacao', async ctx => {
+    const t = cm().track(); await ctx.reply.text(`🎶 *Playlist da ligação*\n\n${lista()}\n\n${t ? `▶️ Tocando: *${t.title}*\n` : ''}• /tocarligacao número – troca (ao vivo se estiver em chamada)\n• /proximaligacao – pula para a próxima\n• /tirarligacao número – remove`)
+  }, { admin: true })
+
+  add(['proximaligacao', 'pularligacao', 'nextligacao'], cat, 'Pula para a próxima música da playlist (troca ao vivo na chamada).', '/proximaligacao', async ctx => {
+    const m = cm(), l = m.status().list.filter(t => t.ok); if (!l.length) throw E('A playlist está vazia. Use */tocarligacao nome da música*.')
+    const i = l.findIndex(t => t.id === m.st.cur); return tocar(ctx, l[(i + 1) % l.length])
+  }, { admin: true })
+
+  add(['tirarligacao', 'removerligacao'], cat, 'Remove uma música da playlist da ligação.', '/tirarligacao 2', async (ctx, a) => {
+    const m = cm(), t = pick(a || ''); if (!t) throw E(`Diga o número da música.\n\n${lista()}`)
+    m.remove(m.st.list.indexOf(t)); await ctx.reply.text(`🗑️ *${t.title}* removida.\n\n🎶 *Playlist:*\n${lista()}`)
+  }, { admin: true })
 
   add(['desligarchamada', 'encerrarligacao', 'desligar'], cat, 'Encerra a ligação que está tocando música agora.', '/desligarchamada', async ctx => {
     const m = cm(); if (!m.call) return ctx.reply.text('Nenhuma ligação em andamento.'); m.end(); await ctx.reply.text('📴 Ligação encerrada.')

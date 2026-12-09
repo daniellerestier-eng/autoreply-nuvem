@@ -64,13 +64,13 @@ const isCallReceiptNode = (node) => {
 export 
 // robo: estrategias p/ chamada em GRUPO (rotaciona ate achar uma que conecta; estado salvo em disco)
 const GSTRAT = [
-    { join: true, skipFeed: true, name: "entrar(join) direto" },
-    { join: true, name: "entrar(join) apos offer" },
-    { join: true, joinAndAccept: false, thenAccept: true, name: "join+accept" },
+    { join: true, lobby: true, skipFeed: true, name: "lobby -> entrar (direto)" },
+    { join: true, lobby: true, name: "lobby -> entrar (apos offer)" },
+    { join: true, skipFeed: true, name: "entrar direto" },
     { cam: false, delay: 2500, name: "audio+espera" },
 ];
 import { readFileSync as __rf, writeFileSync as __wf } from "node:fs";
-const __gf = (process.env.DATA_DIR || "/tmp") + "/gcall2.json";
+const __gf = (process.env.DATA_DIR || "/tmp") + "/gcall3.json";
 const gsave = () => { try { const g = globalThis.__gcall; __wf(__gf, JSON.stringify({ i: g.i, ok: g.ok, pending: g.pending, cur: g.cur, hist: g.hist })); } catch { } };
 globalThis.__gcall = globalThis.__gcall || (() => {
     let g = { i: 0, ok: null, hist: [] };
@@ -79,6 +79,7 @@ globalThis.__gcall = globalThis.__gcall || (() => {
     return g;
 })();
 globalThis.__gsave = gsave;
+globalThis.__gjoin = (engine) => { const st = globalThis.__gstrat(); doJoin(engine, st); };
 globalThis.__gstrat = () => { const g = globalThis.__gcall; const k = g.ok != null ? g.ok : g.i % GSTRAT.length; return { k, ...GSTRAT[k] }; };
 gsave();
 function parseGroupOffer(voipChild, selfLid) {
@@ -97,7 +98,13 @@ function parseGroupOffer(voipChild, selfLid) {
     };
 }
 function doJoin(engine, st) {
-    const g = globalThis.__gcall, o = { ...g.offer, joinAndAccept: st.joinAndAccept !== false };
+    const g = globalThis.__gcall, o = { ...g.offer, joinAndAccept: !st.lobby && st.joinAndAccept !== false };
+    if (st.lobby) {
+        let done = false;
+        const entrar = (why) => { if (done) return; done = true; globalThis.__onLobbyAck = null; setTimeout(() => { try { engine.acceptCall(true, false); vlog(`[VoipClient] GRUPO clicou ENTRAR (${why})`); } catch (e) { verr("GRUPO entrar erro:", e?.message || e); } }, 700); };
+        globalThis.__onLobbyAck = (ack) => { vlog("[VoipClient] GRUPO lobby confirmado " + JSON.stringify(ack?.attrs || {})); entrar("lobby ack"); };
+        setTimeout(() => entrar("timeout 5s"), 5000);
+    }
     vlog(`[VoipClient] GRUPO joinOngoingCall ${JSON.stringify(o)}`);
     try { const r = engine.joinOngoingCall(o); vlog(`[VoipClient] GRUPO join retornou ${r}`); } catch (e) { verr("[VoipClient] GRUPO join erro:", e?.message || e); }
     if (st.thenAccept) setTimeout(() => { try { engine.acceptCall(true, false); vlog("[VoipClient] GRUPO accept pos-join"); } catch (e) { verr("accept pos-join:", e?.message || e); } }, 1500);
@@ -108,7 +115,8 @@ function doAccept(engine, callId) {
     const st = globalThis.__gstrat();
     g.cur = st.k; g.callId = callId; g.pending = true; gsave();
     vlog(`[VoipClient] GRUPO estrategia #${st.k} ${st.name}`);
-    if (st.skipFeed) return; // ja entrou direto na chegada da offer
+    if (globalThis.__gcallEnd) setTimeout(() => globalThis.__gcallEnd(callId), 60000);
+    if (st.skipFeed) return; // ja entrou direto na chegada da offer (signaling chama __gjoin)
     const go = () => { if (st.join) return doJoin(engine, st); try { engine.acceptCall(true, !!st.cam); } catch (e) { verr("[ActiveCall] acceptCall grupo erro:", e?.message || e); } };
     st.delay ? setTimeout(go, st.delay) : go();
 }
@@ -501,6 +509,7 @@ export class VoipClient extends EventEmitter {
                 return;
             if (this.#activeCall && this.#activeCall.callId === String(voipChild.attrs["call-id"] ?? voipChild.attrs.call_id ?? "")) return; // robo: oferta repetida da mesma chamada
             globalThis.__gcall.group = !!(voipChild.attrs["group-jid"] || voipChild.attrs.joinable);
+            globalThis.__gcallEnd = (id) => this.#gTimeout(id);
             if (globalThis.__gcall.group) { try { globalThis.__gcall.offer = parseGroupOffer(voipChild, this.#sock?.authState?.creds?.me?.lid); } catch (e) { verr("parseGroupOffer", e?.message); } }
             if (voipChild.attrs["group-jid"] || voipChild.attrs.joinable) vlog(`[VoipClient] offer de GRUPO ${voipChild.attrs["group-jid"] || ""} accept`);
             const incomingCallId = String(voipChild.attrs["call-id"] ?? voipChild.attrs.call_id ?? "");
@@ -547,13 +556,21 @@ export class VoipClient extends EventEmitter {
             verr("[VoipClient] Error inspecting incoming call:", err);
         }
     };
+    #gTimeout = (callId) => {
+        const c = this.#activeCall;
+        if (!c || c.callId !== callId || c._wasActive) return;
+        vlog("[VoipClient] GRUPO: 60s sem conectar, desistindo");
+        this.#activeCall = null; c._forceEnd("timeout grupo"); this.#handleAudioCaptureStop();
+        try { this.#engine?.endCall(0, true); } catch { }
+        void this.#relay?.closeAll();
+    };
     #checkIncomingCallTerminate = (node) => {
         try {
             const { getAllBinaryNodeChildren } = this.#baileys;
             const voipChild = getAllBinaryNodeChildren(node)[0];
             if (voipChild && (voipChild.tag === "terminate" || voipChild.tag === "reject")) {
                 vlog(`📴 [VoipClient] Remote peer terminated/rejected call (tag: <${voipChild.tag}>)`);
-                if (globalThis.__gcall.group && this.#activeCall?._wasActive) { vlog("[VoipClient] GRUPO: alguem saiu, o robo continua na chamada"); return; }
+                if (globalThis.__gcall.group && this.#activeCall && globalThis.__gcall.callId === this.#activeCall.callId) { vlog("[VoipClient] GRUPO: terminate ignorado (parar de tocar / alguem saiu), o motor decide"); return; }
                 if (this.#activeCall) {
                     this.#activeCall._forceEnd(voipChild.tag);
                     this.#activeCall = null;
@@ -580,7 +597,8 @@ export class VoipClient extends EventEmitter {
                 const g = globalThis.__gcall;
                 if (callState === 6 && g.group && g.ok == null) { g.ok = g.cur; g.pending = false; g.hist = [...(g.hist || []), `#${g.cur} OK`].slice(-20); gsave(); vlog(`[VoipClient] GRUPO estrategia #${g.cur} FUNCIONOU, travada`); }
                 if (callState === 6 && this.#activeCall) this.#activeCall._wasActive = true;
-                if (callState === 0 && g.group && this.#activeCall?._wasActive) { vlog("[VoipClient] GRUPO: chamada encerrada pelo motor"); const c = this.#activeCall; this.#activeCall = null; c._forceEnd("ended"); this.#handleAudioCaptureStop(); void this.#relay?.closeAll(); }
+                if (callState >= 4 && this.#activeCall) this.#activeCall._started = true;
+                if (callState === 0 && g.group && this.#activeCall?._started) { vlog("[VoipClient] GRUPO: chamada encerrada pelo motor"); const c = this.#activeCall; this.#activeCall = null; c._forceEnd("ended"); this.#handleAudioCaptureStop(); void this.#relay?.closeAll(); }
                 if (callState === 6) { // CallState.Active
                     vlog("[VoipClient] Call reached Active state (6). Starting audio streamer...");
                     this.#handleAudioCaptureStart();

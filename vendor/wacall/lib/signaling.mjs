@@ -272,7 +272,8 @@ export class SignalingBridge {
                 const ackNode = await this.#sock.waitForMessage(stanzaId, ACK_TIMEOUT_MS);
                 if (!ackNode || !this.#voip)
                     return;
-                vlog(`✅ [Signaling] Received server ACK for stanza <${signalingTag}> (type: ${ackNode.attrs?.type || "ok"})`);
+                vlog(`✅ [Signaling] Received server ACK for stanza <${signalingTag}> (type: ${ackNode.attrs?.type || "ok"}) ${JSON.stringify(ackNode.attrs || {})}`);
+                if (signalingTag === "lobby") setTimeout(() => globalThis.__onLobbyAck?.(ackNode), 0);
                 const { encodeBinaryNode } = this.#baileys;
                 const ackPayload = Buffer.from(encodeBinaryNode(ackNode)).toString("base64");
                 const tcToken = String(effectivePeerJid).endsWith("@call") ? undefined : await this.ensureTcToken(effectivePeerJid, callbackPeerJid);
@@ -367,7 +368,7 @@ export class SignalingBridge {
             : await this.ensureTcToken(routedPeerJid, callbackPeerJid);
         switch (usableNode.tag) {
             case "offer":
-                if (usableNode.attrs?.joinable && globalThis.__gstrat?.().skipFeed) { vlog("[Signaling] GRUPO: offer NAO enviada ao motor (estrategia entrar direto)"); setTimeout(() => { try { const g = globalThis.__gcall; g.cur = globalThis.__gstrat().k; g.pending = true; globalThis.__gsave?.(); const o = { ...g.offer, joinAndAccept: true }; vlog("[VoipClient] GRUPO join direto " + JSON.stringify(o)); vlog("[VoipClient] GRUPO join retornou " + this.#voip.joinOngoingCall(o)); } catch (e) { verr("join direto erro:", e?.message || e); } }, 300); break; }
+                if (usableNode.attrs?.joinable && globalThis.__gstrat?.().skipFeed) { vlog("[Signaling] GRUPO: offer NAO enviada ao motor (estrategia direto)"); setTimeout(() => { try { const g = globalThis.__gcall; g.cur = globalThis.__gstrat().k; g.callId = incomingCallId; g.pending = true; globalThis.__gsave?.(); globalThis.__gjoin(this.#voip); } catch (e) { verr("join direto erro:", e?.message || e); } }, 300); break; }
                 vlog(`[Signaling] Feeding decrypted offer to WASM voip.handleSignalingOffer: peerJid="${routedPeerJid}", platform="${platform}", appVersion="${appVersion}"`);
                 voip.handleSignalingOffer({
                     payload: b64,

@@ -72,7 +72,8 @@ export function addCall(add, c) {
     m.remove(m.st.list.indexOf(t)); await ctx.reply.text(`🗑️ *${t.title}* removida.\n\n🎶 *Playlist:*\n${lista()}`)
   }, { admin: true })
 
-  add(['diarioligacao', 'logligacao'], cat, 'Mostra o que aconteceu nas últimas ligações (para achar problemas).', '/diarioligacao', async ctx => {
+  add(['diarioligacao', 'logligacao'], cat, 'Mostra o que aconteceu nas últimas ligações (para achar problemas).', '/diarioligacao  ·  /diarioligacao limpar', async (ctx, a) => {
+    if (/limpar|apagar/i.test(a || '')) { cm().st.trace = []; cm().save(); return ctx.reply.text('🧹 Diário limpo.') }
     const l = cm().status().trace; await ctx.reply.text(`📋 *Diário das ligações*\n\n${l.length ? l.slice(-25).join('\n') : '_(nada ainda)_'}`)
   }, { admin: true })
 

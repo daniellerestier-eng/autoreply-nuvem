@@ -30,7 +30,7 @@ export class CallMusic {
       if (s.crashes.length >= 3) { s.on = false; s.crashed = Date.now(); s.crashes = []; this.log.warn('📞 Música na ligação foi desligada: o servidor reiniciou 3 vezes seguidas durante o uso (memória).') }
     }
     if (s.resume) s.on = false
-    s.pending = 0; s.inCall = 0; s.list ||= []; this.save()
+    s.pending = 0; s.inCall = 0; s.list ||= []; if (s.trace?.some(x => x.includes('[WASM log]'))) s.trace = []; this.save()
     this.note = null
     this.prepared = new Promise(r => setTimeout(r, 2000)).then(() => this.prepare()).catch(e => this.log.warn('📞 preparar playlist: ' + e.message))
   }

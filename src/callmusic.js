@@ -99,7 +99,7 @@ export class CallMusic {
   // ------------------------------------------------------------------ musicas
   track() { const s = this.st, t = s.list.find(x => x.id === s.cur); return t && fs.existsSync(this.file(t)) ? { ...t, file: this.file(t) } : null }
   /** escolhe a musica da playlist: troca na hora se houver chamada em andamento */
-  use(t) { if (t.id !== this.st.cur || !this.st.list.some(x => x.id === t.id)) this.add(t); const f = this.file(t); if (this.client && fs.existsSync(f)) return this.client.setAudio(f); return false }
+  use(t) { if (this.st.list.some(x => x.id === t.id)) { this.st.cur = t.id; this.save() } else this.add(t); const f = this.file(t); if (this.client && fs.existsSync(f)) return this.client.setAudio(f); return false }
   async ytdlp() {
     const exe = path.join(this.dir, 'yt-dlp')
     if (fs.existsSync(exe) && fs.statSync(exe).size > 1e6) return exe

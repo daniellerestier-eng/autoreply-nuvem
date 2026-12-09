@@ -208,8 +208,10 @@ export class WasmEngine {
     };
     static notifyGlobalCallbackListeners = (callbackName, data) => {
         const set = _a.#globalCallbackListeners.get(`callback:${callbackName}`);
-        if (!set)
+        if (!set) {
+            vlog(`[cb sem handler] ${callbackName} ${JSON.stringify(data)?.slice(0, 300)}`); // robo: diagnostico de chamada em grupo
             return;
+        }
         for (const handler of set) {
             try {
                 handler(data);

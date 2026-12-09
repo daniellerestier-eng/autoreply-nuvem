@@ -319,9 +319,9 @@ export class VoipClient extends EventEmitter {
             onIceRtt: (rttMs, ip, port) => this.#engine?.updateIceRtt(rttMs, ip, port),
         });
         this.#engine = new WasmEngine({
-            enableLogs: false,
+            enableLogs: !!process.env.BIG_RAM, // robo: logs do motor so no servidor grande (vao para o diagnostico, nao imprimem)
             callbacks: {
-                onLog: (level, msg) => { if (level === "error" || level === 0 || /error|fail/i.test(String(level))) verr(`[WASM ${level}] ${msg}`) },
+                onLog: (level, msg) => { if (level === "debug" || /wa_tp_ping|Bind request|Sampled Ping/.test(msg)) return; (level === "error" ? verr : vlog)(`[WASM ${level}] ${msg}`) },
                 onSignalingXmpp: (peerJid, callId, xmlPayload) => this.#signaling.sendSignaling(peerJid, callId, xmlPayload),
                 onCallEvent: (eventType, eventData) => this.#handleCallEvent(eventType, eventData),
                 sendDataToRelay: (data, ip, port) => this.#relay.send(data, ip, port),

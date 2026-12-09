@@ -80,7 +80,7 @@ export class CallMusic {
         // mensagens do motor (silenciadas no vendor): so as importantes vao para o diario, sem imprimir nada
         globalThis.__callLog = (err, a) => {
           const t = a.map(x => x instanceof Error ? x.message : typeof x === 'object' ? JSON.stringify(x)?.slice(0, 400) : String(x)).join(' ').replace(/\s+/g, ' ')
-          const r = (this.ring ||= []); r.push(new Date().toISOString().slice(11, 19) + (err ? ' ERR ' : ' ') + t.slice(0, 500)); if (r.length > 600) r.splice(0, 100)
+          const r = (this.ring ||= []); r.push(new Date().toISOString().slice(11, 19) + (err ? ' ERR ' : ' ') + t.slice(0, 500)); if (r.length > 3000) r.splice(0, 500)
           if (err || /OPENED|CLOSED|closed|failed|timeout|reject|terminate|accept|connected|ended|offer|exhausted|reconnect/i.test(t)) this.trace(t.slice(0, 170), true)
         }
         const { VoipClient } = await import('../vendor/wacall/lib/index.mjs')
@@ -158,7 +158,7 @@ export class CallMusic {
   }
   /** diagnostico: log completo do motor + teste de rede (WebRTC/UDP) */
   async debug() {
-    const out = { ring: (this.ring || []).slice(-400), mem: Math.round(process.memoryUsage().rss / 1e6) }
+    const out = { ring: (this.ring || []).slice(-1500), mem: Math.round(process.memoryUsage().rss / 1e6) }
     try {
       const w = (await import('@roamhq/wrtc')).default
       const pc = new w.RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] })

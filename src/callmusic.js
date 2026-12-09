@@ -7,12 +7,12 @@ import os from 'node:os'
 import { spawn } from 'node:child_process'
 
 const YTDLP_URL = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux'
-const run = (exe, args, ms = 120_000) => new Promise((ok, no) => {
+const run = (exe, args, ms = 120_000, okCodes = [0]) => new Promise((ok, no) => {
   const p = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'] }); let out = '', err = ''
   const t = setTimeout(() => { p.kill('SIGKILL'); no(new Error('demorou demais')) }, ms)
   p.stdout.on('data', d => { out += d }); p.stderr.on('data', d => { err += d; if (err.length > 8000) err = err.slice(-4000) })
   p.on('error', e => { clearTimeout(t); no(e) })
-  p.on('close', code => { clearTimeout(t); code === 0 ? ok(out) : no(new Error(err.trim().split('\n').pop() || 'falhou (' + code + ')')) })
+  p.on('close', code => { clearTimeout(t); okCodes.includes(code) && out.trim() ? ok(out) : code === 0 ? ok(out) : no(new Error(err.trim().split('\n').pop() || 'falhou (' + code + ')')) })
 })
 
 export class CallMusic {
@@ -114,14 +114,14 @@ export class CallMusic {
   }
   async download(target, id, onTitle = () => {}) {
     const exe = await this.ytdlp(), tmpl = path.join(this.dir, id + '.%(ext)s')
-    const info = JSON.parse((await run(exe, ['--no-playlist', '--no-warnings', '-f', 'bestaudio/best', '--match-filter', 'duration < 1200', '--max-filesize', '60M', '-o', tmpl, '--print-json', '--no-simulate', '--extractor-retries', '2', '--socket-timeout', '20', target], 240_000)).trim().split('\n').pop())
+    const info = JSON.parse((await run(exe, ['--no-playlist', '--no-warnings', '-f', 'bestaudio/best', '--match-filter', /^https?:/i.test(target) ? 'duration < 1200' : 'duration > 70 & duration < 1200', '--max-filesize', '60M', '-o', tmpl, '--print-json', '--no-simulate', '--extractor-retries', '2', '--socket-timeout', '20', '--max-downloads', '1', '--ignore-errors', target], 300_000, [0, 1, 101])).trim().split('\n').pop())
     const raw = fs.readdirSync(this.dir).find(f => f.startsWith(id + '.') && !f.endsWith('.wav')); if (!raw) throw new Error('não baixou')
     onTitle(info.title); await this.toWav(path.join(this.dir, raw), id); fs.unlinkSync(path.join(this.dir, raw)); return info
   }
   /** busca por nome ou link no YouTube; se falhar, SoundCloud; se falhar, previa de 30 s da Deezer */
   async find(q, onStep = () => {}) {
     const id = 't' + Date.now(), isUrl = /^https?:\/\//i.test(q), errs = []
-    const tries = isUrl ? [['link', q]] : [['YouTube', 'ytsearch1:' + q], ['SoundCloud', 'scsearch1:' + q]]
+    const tries = isUrl ? [['link', q]] : [['YouTube', 'ytsearch1:' + q], ['SoundCloud', 'scsearch6:' + q]]
     for (const [src, target] of tries) {
       try {
         onStep(`🔎 Procurando no ${src}...`)

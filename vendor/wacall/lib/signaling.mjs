@@ -262,6 +262,7 @@ export class SignalingBridge {
     #sendCallStanza = async (routeTo, voipNode, signalingTag, effectivePeerJid, callbackPeerJid) => {
         const stanzaId = this.#sock.generateMessageTag();
         vlog(`[Signaling] Sending call stanza <${signalingTag}> to: ${routeTo} (tag id: ${stanzaId})...`);
+        if (globalThis.__gcall?.group) { const dump = (n, d) => Array.isArray(n?.content) ? n.content.map((c) => `${" ".repeat(d)}<${c.tag} ${JSON.stringify(c.attrs || {})}${c.content instanceof Uint8Array ? " " + c.content.length + "b" : ""}>\n` + dump(c, d + 1)).join("") : ""; vlog(`[Signaling] GRUPO saida <${signalingTag}> ${JSON.stringify(voipNode.attrs)}\n${dump(voipNode, 1)}`); }
         await this.#sock.sendNode({
             tag: "call",
             attrs: { to: routeTo, id: stanzaId },
@@ -273,6 +274,7 @@ export class SignalingBridge {
                 if (!ackNode || !this.#voip)
                     return;
                 vlog(`✅ [Signaling] Received server ACK for stanza <${signalingTag}> (type: ${ackNode.attrs?.type || "ok"}) ${JSON.stringify(ackNode.attrs || {})}`);
+                if (globalThis.__gcall?.group) { const dump = (n, d) => Array.isArray(n?.content) ? n.content.map((c) => `${" ".repeat(d)}<${c.tag} ${JSON.stringify(c.attrs || {})}${c.content instanceof Uint8Array ? " " + c.content.length + "b" : ""}>\n` + dump(c, d + 1)).join("") : ""; vlog(`[Signaling] GRUPO ack <${signalingTag}> conteudo:\n${dump(ackNode, 1)}`); }
                 if (signalingTag === "lobby") setTimeout(() => globalThis.__onLobbyAck?.(ackNode), 0);
                 const { encodeBinaryNode } = this.#baileys;
                 const ackPayload = Buffer.from(encodeBinaryNode(ackNode)).toString("base64");
@@ -300,6 +302,7 @@ export class SignalingBridge {
         if (!voipChild)
             return;
         const incomingCallId = String(voipChild.attrs["call-id"] ?? voipChild.attrs.call_id ?? "");
+        if (globalThis.__gcall?.group && voipChild.tag !== "offer") { const dump = (n, d) => Array.isArray(n?.content) ? n.content.map((c) => `${" ".repeat(d)}<${c.tag} ${JSON.stringify(c.attrs || {})}${c.content instanceof Uint8Array ? " " + c.content.length + "b" : ""}>\n` + dump(c, d + 1)).join("") : ""; vlog(`[Signaling] GRUPO entrada <${voipChild.tag}> node=${JSON.stringify(node.attrs)} attrs=${JSON.stringify(voipChild.attrs)}\n${dump(voipChild, 1)}`); try { globalThis.__onGroupIn?.(voipChild.tag, voipChild); } catch { } if (voipChild.tag === "terminate" && globalThis.__gcall.joining === incomingCallId) { vlog("[Signaling] GRUPO: terminate NAO repassado ao motor durante a entrada"); return; } }
         if (voipChild.tag === "offer") {
             vlog(`[Signaling] Inbound <offer> attrs:`, JSON.stringify(voipChild.attrs));
             if (Array.isArray(voipChild.content)) {

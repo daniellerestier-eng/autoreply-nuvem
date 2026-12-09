@@ -79,7 +79,8 @@ export class CallMusic {
       if (!this.client) {
         // mensagens do motor (silenciadas no vendor): so as importantes vao para o diario, sem imprimir nada
         globalThis.__callLog = (err, a) => {
-          const t = a.map(x => x instanceof Error ? x.message : typeof x === 'object' ? JSON.stringify(x)?.slice(0, 120) : String(x)).join(' ').replace(/\s+/g, ' ')
+          const t = a.map(x => x instanceof Error ? x.message : typeof x === 'object' ? JSON.stringify(x)?.slice(0, 400) : String(x)).join(' ').replace(/\s+/g, ' ')
+          const r = (this.ring ||= []); r.push(new Date().toISOString().slice(11, 19) + (err ? ' ERR ' : ' ') + t.slice(0, 500)); if (r.length > 600) r.splice(0, 100)
           if (err || /OPENED|CLOSED|closed|failed|timeout|reject|terminate|accept|connected|ended|offer|exhausted|reconnect/i.test(t)) this.trace(t.slice(0, 170), true)
         }
         const { VoipClient } = await import('../vendor/wacall/lib/index.mjs')
@@ -154,6 +155,18 @@ export class CallMusic {
   async fromBuffer(buf, ext, title) {
     const id = 't' + Date.now(), raw = path.join(this.dir, id + '.' + (ext || 'ogg')); fs.writeFileSync(raw, buf)
     try { await this.toWav(raw, id); return { id, title: title || 'Áudio enviado', by: '', secs: 0, src: 'áudio enviado', ref: '' } } finally { try { fs.unlinkSync(raw) } catch {} }
+  }
+  /** diagnostico: log completo do motor + teste de rede (WebRTC/UDP) */
+  async debug() {
+    const out = { ring: (this.ring || []).slice(-400), mem: Math.round(process.memoryUsage().rss / 1e6) }
+    try {
+      const w = (await import('@roamhq/wrtc')).default
+      const pc = new w.RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] })
+      const cands = []; pc.onicecandidate = e => e.candidate && cands.push(e.candidate.candidate.split(' ').slice(2, 8).join(' '))
+      pc.createDataChannel('x'); await pc.setLocalDescription(await pc.createOffer())
+      await new Promise(r => setTimeout(r, 4000)); pc.close(); out.wrtc = 'ok'; out.ice = cands
+    } catch (e) { out.wrtc = 'ERRO: ' + e.message }
+    return out
   }
   status() {
     const s = this.st, t = this.track()

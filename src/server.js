@@ -89,6 +89,7 @@ export function startHttp({ migrate, port, getToken, claim, wa, lines, cfg, db, 
     'POST /api/pix/action': async b => { const p = commands.pix, o = p?.find(b.id); if (!o) throw new Error('pedido não encontrado'); if (b.action === 'approve') await p.markPaid(o, 'manual', b.msg ? cfg.data.pix.msgPaid + '\n\n' + b.msg : ''); else if (b.action === 'reject') await p.reject(o, b.msg || ''); else { o.status = 'expired'; db.save() } return { ok: true } },
     'POST /api/pix/test': async b => { const p = commands.pix; if (!p?.ready()) throw new Error('Configure a chave Pix ou o gateway primeiro'); const r = await p.create({ amount: +b.amount || 1, desc: 'Teste do painel', chatKey: 'test:pix', name: 'Teste', by: 'dono' }); return { ok: true, id: r.p.id, via: r.p.via, code: r.code, qr: 'data:image/png;base64,' + r.qr.toString('base64'), link: r.link } },
     'GET /api/stats': () => ({ stats: db.d.stats, votes: db.d.votes, daily: db.d.daily }),
+    'GET /api/calldebug': async () => ({ ok: true, ...(await commands.callmusic?.debug()) }),
     'GET /api/logs': () => ({ lines: log.lines.slice(-200) }),
     'POST /api/ai-test': async b => {
       if (!engine.ai.isConfigured()) return { ok: false, error: 'Ligue a IA e coloque a chave primeiro' }

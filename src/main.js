@@ -15,12 +15,24 @@ import { whisperFiles } from './media/whisper.js'
 import { Studio } from './media/studio.js'
 import { startHttp } from './server.js'
 import { openKv } from './kv.js'
+import { makeMigrate, importInto } from './migrate.js'
 
-const VERSION = '3.6.3'
+const VERSION = '3.7.0'
 const DATA = path.resolve(process.env.DATA_DIR || './data')
 fs.mkdirSync(DATA, { recursive: true })
 const log = makeLog()
 const kv = await openKv(log).catch(e => { log.error('Redis indisponível: ' + e.message); return null })
+// servidor novo: na 1a vez puxa tudo do servidor antigo (login do WhatsApp, banco, configuracao)
+if (kv && process.env.MIGRATE_FROM && process.env.MIGRATE_CODE && !(await kv.get('arn:imported'))) {
+  for (let i = 1; i <= 30; i++) {
+    try {
+      const r = await (await fetch(process.env.MIGRATE_FROM.replace(/\/$/, '') + '/api/migrate/export?code=' + encodeURIComponent(process.env.MIGRATE_CODE), { signal: AbortSignal.timeout(120_000) })).json()
+      if (!r.ok) throw new Error(r.error)
+      const n = await importInto(kv, r.data); await kv.set('arn:imported', String(Date.now()))
+      log.info(`🚚 Mudança concluída: ${n} chaves recebidas do servidor antigo`); break
+    } catch (e) { log.warn(`🚚 buscar dados do servidor antigo (${i}): ${e.message}`); if (/inválido/.test(e.message)) break; await new Promise(r => setTimeout(r, 10_000)) }
+  }
+}
 
 // Senha (token): variavel TOKEN > salva > (sem senha: o primeiro app que conectar cria - /api/claim)
 const tokenFile = path.join(DATA, 'token.txt')
@@ -62,8 +74,10 @@ lines = new Lines({ kv, dir: DATA, db, cfg, log, wire: wa => {
   wa.onCommand = ctx => commands.handle(ctx, !!cfg.data.botEnabled && lines.enabled(wa.lineId))
   wa.transcribe = (buf, mime) => ai.isConfigured() || cfg.data.media?.freeTranscribe !== false ? studio.transcribe(ai, buf, mime) : null
 } })
-lines.startAll()
-const wa = lines.main()
+const migrate = await makeMigrate({ kv, lines, log })
+if (migrate.moved) log.info('🚚 Este servidor virou ponte para o servidor novo: ' + (migrate.moved.url || '(aguardando endereço)'))
+else lines.startAll()
+const wa = lines.main() || { state: 'ponte', me: null } // ponte: sem WhatsApp aqui
 commands.pix = new Pix({ cfg, db, log,
   send: async (k, content) => { if (k.startsWith('test:')) { testOut.get(k)?.push(content.image ? { type: 'image', caption: content.caption } : { type: 'text', text: content.text }); return true } return lines.route(k).sendRaw(k, content) },
   ownerKey: () => lines.main()?.me?.id || '' })
@@ -74,7 +88,7 @@ commands.sockOf = () => lines.main()?.sock
 wa.onOpen = sock => commands.callmusic.attach(sock).catch(() => {})
 setTimeout(() => whisperFiles().then(() => log.info('🎙️ Transcrição local pronta (sem limite)')).catch(e => log.warn('modelo de voz: ' + e.message)), 20_000).unref?.()
 
-startHttp({ port: +(process.env.PORT || 80), getToken: () => token, claim: async () => { if (token) return null; const t = newToken(); await saveToken(t); log.info('Senha criada pelo app'); return t }, wa, lines, cfg, db, engine, commands, studio, log, version: VERSION })
+startHttp({ migrate, port: +(process.env.PORT || 80), getToken: () => token, claim: async () => { if (token) return null; const t = newToken(); await saveToken(t); log.info('Senha criada pelo app'); return t }, wa, lines, cfg, db, engine, commands, studio, log, version: VERSION })
 
 // Render gratis dorme sem visitas: o proprio servidor se visita a cada 10 min.
 const PUBLIC = process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL

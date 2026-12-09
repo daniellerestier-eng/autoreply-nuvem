@@ -6,7 +6,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { spawn } from 'node:child_process'
 
-const YTDLP_URL = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux'
+const YTDLP_URL = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux' + (process.arch === 'arm64' ? '_aarch64' : '')
 const run = (exe, args, ms = 120_000, okCodes = [0]) => new Promise((ok, no) => {
   const p = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'] }); let out = '', err = ''
   const t = setTimeout(() => { p.kill('SIGKILL'); no(new Error('demorou demais')) }, ms)
@@ -58,7 +58,7 @@ export class CallMusic {
     await this.download(t.ref, t.id)
   }
   /** o motor de chamadas esta carregado neste processo (memoria cheia: nao da para baixar junto) */
-  get heavy() { return !!this.client && process.memoryUsage().rss > 340e6 }
+  get heavy() { return !!this.client && !process.env.BIG_RAM && process.memoryUsage().rss > 340e6 }
   /** diario das chamadas guardado no banco (sobrevive a reinicios) */
   trace(msg, quiet) { if (this.tracing) return; this.tracing = 1; try { const s = this.st, l = (s.trace ||= []); l.push(`${new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' })} ${msg} [${Math.round(process.memoryUsage().rss / 1e6)} MB]`); while (l.length > 60) l.shift(); if (!quiet) this.log.info("📞 " + msg); this.save() } finally { this.tracing = 0 } }
   get st() { return (this.db.d.callMusic ||= { on: false, track: null }) }

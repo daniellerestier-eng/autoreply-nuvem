@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 
 const PANEL = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public', 'index.html')
 
-export function startHttp({ port, getToken, claim, wa, lines, cfg, db, engine, commands, studio, log, version }) {
+export function startHttp({ migrate, port, getToken, claim, wa, lines, cfg, db, engine, commands, studio, log, version }) {
   const line = id => { const w = lines.get(id || 'main'); if (!w) throw new Error('Número não existe'); return w }
   /** Roda um comando sem WhatsApp (painel: testar figurinha, IA...). Devolve o que seria enviado. */
   const fakeRun = async (text, file) => {
@@ -113,6 +113,7 @@ export function startHttp({ port, getToken, claim, wa, lines, cfg, db, engine, c
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://x')
     if (req.method === 'OPTIONS') return send(res, 204, '')
+    if (migrate && url.pathname !== '/health' && await migrate.pre(req, res, url, send, readBody)) return
     if (req.method === 'GET' && ['/site', '/site/', '/criar'].includes(url.pathname)) return send(res, 200, fs.readFileSync(path.join(path.dirname(PANEL), 'site.html'), 'utf8'), 'text/html; charset=utf-8')
     if (req.method === 'GET' && url.pathname === '/cmd.js') return send(res, 200, fs.readFileSync(path.join(path.dirname(PANEL), 'cmd.js'), 'utf8'), 'text/javascript; charset=utf-8')
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) return send(res, 200, fs.readFileSync(PANEL, 'utf8'), 'text/html; charset=utf-8')
@@ -122,7 +123,7 @@ export function startHttp({ port, getToken, claim, wa, lines, cfg, db, engine, c
       const t = await claim()
       return t ? send(res, 200, { ok: true, token: t }) : send(res, 403, { ok: false, error: 'Este servidor já tem dono. Use o código com a senha.' })
     }
-    const route = routes[`${req.method} ${url.pathname}`]
+    const route = routes[`${req.method} ${url.pathname}`] || migrate?.routes[`${req.method} ${url.pathname}`]
     if (!route) return send(res, 404, { ok: false, error: 'rota não existe' })
 
     const ip = req.socket.remoteAddress

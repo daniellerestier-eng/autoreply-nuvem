@@ -24,7 +24,11 @@ export class CallMusic {
     // reinicio planejado (para baixar musica com o motor desligado): volta a ligar depois
     if (s.resume) { s.pending = 0; s.inCall = 0 }
     // o processo anterior morreu com o motor ligado ou no meio de uma chamada: desliga por seguranca
-    else if (s.on && (s.pending || s.inCall)) { s.on = false; s.crashed = Date.now(); this.log.warn('📞 Música na ligação foi desligada: o servidor reiniciou enquanto ela estava em uso (memória).') }
+    else if (s.on && (s.pending || s.inCall)) {
+      s.crashes = [...(s.crashes || []).filter(t => Date.now() - t < 20 * 60_000), Date.now()]
+      this.trace('⚠️ servidor reiniciou durante o uso (' + (s.inCall ? 'em chamada' : 'ligando o motor') + ')')
+      if (s.crashes.length >= 3) { s.on = false; s.crashed = Date.now(); s.crashes = []; this.log.warn('📞 Música na ligação foi desligada: o servidor reiniciou 3 vezes seguidas durante o uso (memória).') }
+    }
     if (s.resume) s.on = false
     s.pending = 0; s.inCall = 0; s.list ||= []; this.save()
     this.note = null
@@ -54,7 +58,9 @@ export class CallMusic {
     await this.download(t.ref, t.id)
   }
   /** o motor de chamadas esta carregado neste processo (memoria cheia: nao da para baixar junto) */
-  get heavy() { return !!this.client }
+  get heavy() { return !!this.client && process.memoryUsage().rss > 340e6 }
+  /** diario das chamadas guardado no banco (sobrevive a reinicios) */
+  trace(msg) { const s = this.st, l = (s.trace ||= []); l.push(`${new Date().toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo' })} ${msg} [${Math.round(process.memoryUsage().rss / 1e6)} MB]`); while (l.length > 40) l.shift(); this.log.info("📞 " + msg); this.save() }
   get st() { return (this.db.d.callMusic ||= { on: false, track: null }) }
   save() { this.db.save?.() }
 
@@ -71,14 +77,16 @@ export class CallMusic {
       const bin = await this.ffmpegBin(); process.env.PATH = path.dirname(bin) + path.delimiter + (process.env.PATH || '') // o motor chama "ffmpeg"
       this.st.pending = Date.now(); this.save()
       if (!this.client) {
+        // as mensagens do motor vao para o diario (so as de chamada, nao o resto)
+        if (!console.__cm) { const o = console.log, e = console.error; const pick = a => { const t = a.map(String).join(' '); if (/\[(ActiveCall|VoipClient|CallSignaling|Signaling)\]|📴|exhausted|accept|reject|terminate|relay|error/i.test(t) && !/stdout/.test(t)) this.trace(t.replace(/\s+/g, ' ').slice(0, 160)) }; console.log = (...a) => { pick(a); o(...a) }; console.error = (...a) => { pick(a); e(...a) }; console.__cm = 1 }
         const { VoipClient } = await import('../vendor/wacall/lib/index.mjs')
         this.client = new VoipClient({ autoAnswer: false, defaultAudioSource: this.track()?.file || 'silence', defaultDurationMs: 30 * 60_000, loop: true })
         this.client.on('call', call => this.onCall(call))
       }
       await this.client.attach(this.sock)
-      this.log.info(`📞 Música na ligação pronta (${Math.round(process.memoryUsage().rss / 1e6)} MB em uso)`)
+      this.trace('motor de chamadas pronto')
       setTimeout(() => { this.st.pending = 0; this.save() }, 3 * 60_000).unref?.()
-    })().catch(e => { this.log.warn('📞 motor de chamadas: ' + e.message); this.st.pending = 0; this.save(); throw e }).finally(() => { this.starting = null })
+    })().catch(e => { this.trace('motor de chamadas falhou: ' + e.message); this.st.pending = 0; this.save(); throw e }).finally(() => { this.starting = null })
     return this.starting
   }
   async enable(sock) { this.st.on = true; this.st.crashed = 0; this.save(); await this.attach(sock) }
@@ -87,10 +95,11 @@ export class CallMusic {
     const peer = (call.peerJid || '').split('@')[0].split(':')[0]
     if (!this.st.on) { try { call.reject() } catch {} return }
     const t = this.track()
-    this.log.info(`📞 Ligação de ${peer}: atendendo com ${t ? '"' + t.title + '"' : 'silêncio'}`)
+    this.trace(`ligação de ${peer}: atendendo com ${t ? '"' + t.title + '"' : 'silêncio'}`)
     this.call = call; this.peer = peer; this.st.inCall = Date.now(); this.save()
-    call.on('ended', r => { this.log.info(`📴 Ligação com ${peer} terminou (${r || 'fim'})`); if (this.call === call) this.call = null; this.st.inCall = 0; this.save() })
-    setTimeout(() => { try { call.accept(t?.file || 'silence') } catch (e) { this.log.warn('📞 atender: ' + e.message) } }, 600)
+    for (const ev of ['ringing', 'connected']) try { call.on(ev, x => this.trace(`chamada ${ev}${x != null ? ': ' + String(x?.message || x?.state || x).slice(0, 80) : ''}`)) } catch {}
+    call.on('ended', r => { this.trace(`ligação com ${peer} terminou (${r || 'fim'})`); if (this.call === call) this.call = null; this.st.inCall = 0; this.save() })
+    setTimeout(async () => { try { await call.accept(t?.file || 'silence'); this.trace('atendida') } catch (e) { this.trace('erro ao atender: ' + e.message) } }, 600)
   }
   end() { try { this.call?.end() } catch {} this.call = null }
   /** liga para alguem e toca a musica */
@@ -143,6 +152,6 @@ export class CallMusic {
   }
   status() {
     const s = this.st, t = this.track()
-    return { on: !!s.on, ready: !!this.client, inCall: !!this.call, peer: this.peer, track: t, list: s.list.map(x => ({ ...x, ok: fs.existsSync(this.file(x)) })), crashed: s.crashed, mem: Math.round(process.memoryUsage().rss / 1e6) }
+    return { on: !!s.on, ready: !!this.client, inCall: !!this.call, peer: this.peer, track: t, list: s.list.map(x => ({ ...x, ok: fs.existsSync(this.file(x)) })), crashed: s.crashed, trace: s.trace || [], mem: Math.round(process.memoryUsage().rss / 1e6) }
   }
 }

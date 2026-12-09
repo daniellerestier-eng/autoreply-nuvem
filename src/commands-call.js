@@ -72,6 +72,10 @@ export function addCall(add, c) {
     m.remove(m.st.list.indexOf(t)); await ctx.reply.text(`🗑️ *${t.title}* removida.\n\n🎶 *Playlist:*\n${lista()}`)
   }, { admin: true })
 
+  add(['diarioligacao', 'logligacao'], cat, 'Mostra o que aconteceu nas últimas ligações (para achar problemas).', '/diarioligacao', async ctx => {
+    const l = cm().status().trace; await ctx.reply.text(`📋 *Diário das ligações*\n\n${l.length ? l.slice(-25).join('\n') : '_(nada ainda)_'}`)
+  }, { admin: true })
+
   add(['desligarchamada', 'encerrarligacao', 'desligar'], cat, 'Encerra a ligação que está tocando música agora.', '/desligarchamada', async ctx => {
     const m = cm(); if (!m.call) return ctx.reply.text('Nenhuma ligação em andamento.'); m.end(); await ctx.reply.text('📴 Ligação encerrada.')
   }, { admin: true })

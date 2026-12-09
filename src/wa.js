@@ -166,6 +166,7 @@ export class WhatsApp {
     if (!msg.message || jid === 'status@broadcast' || jid.endsWith('@newsletter') || jid.endsWith('@broadcast')) return
     if (msg.message.protocolMessage || msg.message.reactionMessage || msg.message.pollUpdateMessage) return
     try { this.keepMedia(msg) } catch {}
+    this.bump(jid)
     const group = isJidGroup(jid)
     const media = this.getMedia()
     if (msg.key.fromMe) return this.onOwnMessage(msg, jid, group, media)
@@ -259,12 +260,37 @@ export class WhatsApp {
     }
   }
 
+  /** conta mensagens por conversa (para saber se uma mensagem "ao vivo" ainda esta visivel la embaixo) */
+  bump(jid) { (this.seqs ||= new Map()).set(jid, (this.seqs.get(jid) || 0) + 1); if (this.seqs.size > 3000) this.seqs.delete(this.seqs.keys().next().value) }
+  /**
+   * Mensagem "ao vivo": envia uma vez e depois so edita (placar, tabuleiro, progresso).
+   * Se a conversa andou muito (a mensagem subiu), apaga e reenvia embaixo. Edicoes sao agrupadas (minimo 700 ms).
+   */
+  liveMsg(jid, quoted) {
+    let key = null, at = 0, sentAt = 0, last = '', pending = null, busy = Promise.resolve(), gone = false
+    const send = async t => { const r = await this.sock.sendMessage(jid, { text: t }, quoted ? { quoted } : {}); if (r?.key?.id) this.remember(r.key.id); this.bump(jid); key = r?.key; at = this.seqs.get(jid) || 0; sentAt = Date.now() }
+    const flush = async () => {
+      const t = pending; pending = null; if (t == null || t === last || gone || this.state !== 'open') return; last = t
+      const moved = (this.seqs.get(jid) || 0) - at > 4, old = Date.now() - sentAt > 14 * 60e3
+      if (!key) return send(t)
+      if (moved || old) { const k = key; await send(t); this.sock.sendMessage(jid, { delete: k }).catch(() => {}); return }
+      try { await this.sock.sendMessage(jid, { text: t, edit: key }) } catch { await send(t) }
+    }
+    const h = {
+      update: t => { pending = String(t); busy = busy.then(async () => { await flush().catch(e => this.log.warn('ao vivo: ' + e.message)); await new Promise(r => setTimeout(r, 700)) }); return busy },
+      remove: async () => { gone = true; await busy; if (key) await this.sock.sendMessage(jid, { delete: key }).catch(() => {}) },
+      get key() { return key }
+    }
+    return h
+  }
+
   /** Contexto de um comando: dados da mensagem + como responder. */
   cmdCtx(msg, { chatKey, jid, text, md, phone, group }) {
     const out = async (content, opts = {}) => {
       if (this.state !== 'open') return false
       const r = await this.sock.sendMessage(jid, content, { quoted: msg, ...opts })
       if (r?.key?.id) { this.remember(r.key.id); this.keepMedia(r) }
+      this.bump(jid)
       return true
     }
     return {
@@ -281,6 +307,7 @@ export class WhatsApp {
       members: group ? async () => (await this.sock.groupMetadata(jid)).participants.map(p => p.id) : null,
       reply: {
         text: t => out({ text: t }),
+        live: async t => { if (this.state !== 'open') return null; const h = this.liveMsg(jid, msg); await h.update(t); return h },
         mention: (t, ids) => out({ text: t, mentions: ids }),
         poll: (name, values, multi = false) => out({ poll: { name: name.slice(0, 255), values: values.slice(0, 12), selectableCount: multi ? 0 : 1 } }),
         sticker: buf => out({ sticker: buf }),

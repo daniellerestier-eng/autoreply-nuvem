@@ -230,15 +230,17 @@ export function addExtra6(add, c) {
     keep(ctx, 'caca', g)
     await ctx.reply.image(await sharp(await png(cacaSvg(g, false))).jpeg({ quality: 92 }).toBuffer(), `🔎 *Caça-palavras${mine ? '' : ' – ' + theme}*\nAche ${g.placed.length} palavras (em todas as direções!)\nResposta: */cacapalavras resposta*`)
   })
-  add(['forca', 'jogodaforca', 'adivinhe'], 'Diversão', 'Jogo da forca no chat. /forca para começar, depois /forca LETRA (ou a palavra inteira).', '/forca  ·  /forca a  ·  /forca capivara', async (ctx, a) => {
-    let s = got(ctx, 'forca'); const g = norm(a).replace(/[^a-z-]/g, '')
-    if (!s || !g || s.over) { if (s && !s.over && !g) return ctx.reply.text(forcaView(s)); const cat = pick(Object.keys(FORCA)); s = { word: pick(FORCA[cat]), cat, hit: new Set(['-']), miss: [], over: false }; keep(ctx, 'forca', s); s = got(ctx, 'forca'); return ctx.reply.text('🎯 *Jogo da Forca!*\n' + forcaView(s) + '\n\nMande */forca* + uma letra.') }
-    if (g.length > 1) { if (g === s.word) { s.over = true; return ctx.reply.text(`🎉 *ACERTOU!* Era *${s.word.toUpperCase()}*. ${ctx.name ? ctx.name + ' venceu!' : ''}`) } s.miss.push(g.toUpperCase()) }
-    else if (s.hit.has(g) || s.miss.includes(g.toUpperCase())) return ctx.reply.text(`🔁 A letra *${g.toUpperCase()}* já foi.\n` + forcaView(s))
+  add(['forca', 'jogodaforca', 'adivinhe'], 'Diversão', 'Jogo da forca no chat: /forca para começar, depois /forca LETRA (ou a palavra). O boneco e a palavra se atualizam na mesma mensagem.', '/forca  ·  /forca a  ·  /forca capivara', async (ctx, a) => {
+    let s = got(ctx, 'forca'); const g = norm(a).replace(/[^a-z-]/g, ''), R = ctx.reply, mk = R.live ? t => R.live(t) : async t => { await R.text(t); return { update: x => R.text(x) } }
+    const show = (s, msg) => '🎯 *Jogo da Forca*\n' + forcaView(s) + (msg ? '\n\n' + msg : '\n\nMande */forca* + uma letra.')
+    if (!s || !g || s.over) { if (s && !s.over && !g) { s.h = await mk(show(s)); return } const cat = pick(Object.keys(FORCA)); keep(ctx, 'forca', { word: pick(FORCA[cat]), cat, hit: new Set(['-']), miss: [], over: false }); s = got(ctx, 'forca'); s.h = await mk(show(s)); return }
+    if (!s.h) s.h = await mk(show(s))
+    if (g.length > 1) { if (g === s.word) { s.over = true; [...s.word].forEach(ch => s.hit.add(ch)); return s.h.update(show(s, `🎉 *${ctx.name || 'Você'} acertou a palavra!*`)) } s.miss.push(g.toUpperCase()) }
+    else if (s.hit.has(g) || s.miss.includes(g.toUpperCase())) return s.h.update(show(s, `🔁 A letra *${g.toUpperCase()}* já foi.`))
     else if (s.word.includes(g)) s.hit.add(g); else s.miss.push(g.toUpperCase())
-    if ([...s.word].every(ch => s.hit.has(ch))) { s.over = true; return ctx.reply.text(`🎉 *VENCEU!* A palavra era *${s.word.toUpperCase()}*\n` + '```\n' + HANG[Math.min(6, s.miss.length)] + '\n```') }
-    if (s.miss.length >= 6) { s.over = true; return ctx.reply.text('💀 *Enforcado!* A palavra era *' + s.word.toUpperCase() + '*\n```\n' + HANG[6] + '\n```\nNovo jogo: */forca*') }
-    await ctx.reply.text(forcaView(s))
+    if ([...s.word].every(ch => s.hit.has(ch))) { s.over = true; return s.h.update(show(s, `🎉 *VENCEU!* (${ctx.name || ''})`)) }
+    if (s.miss.length >= 6) { s.over = true; return s.h.update(show(s, `💀 *Enforcado!* Era *${s.word.toUpperCase()}*. Novo jogo: */forca*`)) }
+    await s.h.update(show(s, `${s.word.includes(g) && g.length === 1 ? '✅ Tem *' + g.toUpperCase() + '*!' : '❌ Não tem *' + g.toUpperCase() + '*'}  _(${ctx.name || ''})_`))
   })
   add(['rpg', 'd20', 'dadosrpg'], 'Diversão', 'Rola dados de RPG: 1d20, 2d6+3, 4d8-1...', '/rpg 2d20+5  ·  /rpg d6', async (ctx, a) => {
     const m = (a || 'd20').toLowerCase().replace(/\s/g, '').match(/^(\d*)d(\d+)([+-]\d+)?$/); if (!m) throw E('Use o formato *NdM+K*. Ex: */rpg 2d6+3*')

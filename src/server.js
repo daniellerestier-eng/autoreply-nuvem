@@ -17,6 +17,7 @@ export function startHttp({ port, getToken, claim, wa, lines, cfg, db, engine, c
       chatKey: 'test:painel', phone: '', name: 'Teste', text, owner: true, isAdmin: true, inFlow: false, media, quoted: null, react() {}, sendTo: async () => true,
       reply: {
         text: async t => out.push({ type: 'text', text: t }),
+        live: async t => { const o = { type: 'text', text: t, live: true }; out.push(o); return { update: async x => { o.text = x; o.edits = (o.edits || 0) + 1 }, remove: async () => { const i = out.indexOf(o); if (i >= 0) out.splice(i, 1) } } },
         mention: async t => out.push({ type: 'text', text: t }),
         poll: async (n, v) => out.push({ type: 'text', text: `📊 *${n}*\n` + v.map(x => '○ ' + x).join('\n') }),
         soundSticker: async (w, o) => out.push({ type: 'soundsticker', data: 'data:image/webp;base64,' + w.toString('base64'), audio: 'data:audio/ogg;base64,' + o.toString('base64') }),

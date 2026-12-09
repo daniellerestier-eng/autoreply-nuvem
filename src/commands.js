@@ -31,6 +31,39 @@ function splitText(args) {
   return y !== undefined ? { round, full, top: x, bottom: y } : { round, full, bottom: x }
 }
 
+/** mensagem ao vivo de reserva (quem nao suporta editar manda mensagens novas) */
+const liveOf = ctx => ctx.reply.live || (async t => { await ctx.reply.text(t); return { update: x => ctx.reply.text(x), remove: async () => {} } })
+const FRAMES = {
+  img: ['🎨 Criando a imagem', '🖌️ Pintando os detalhes', '✨ Dando o acabamento'], ia: ['🧠 Pensando', '✍️ Escrevendo', '✨ Caprichando na resposta'],
+  aud: ['🎧 Ouvindo o áudio', '🎚️ Processando', '🔊 Finalizando o som'], vid: ['🎬 Processando o vídeo', '🎞️ Montando os quadros', '📦 Finalizando'],
+  net: ['🔎 Buscando', '📡 Conectando', '📥 Trazendo os dados'], def: ['⏳ Processando', '⚙️ Trabalhando nisso', '✨ Quase lá']
+}
+const kindOf = cmd => /foto|Figurinhas|imagem/i.test(cmd.cat) ? 'img' : /áudio/i.test(cmd.cat) ? (/vídeo|video/i.test(cmd.desc) ? 'vid' : 'aud') : cmd.cat === 'IA' || cmd.ai ? 'ia' : /Pesquisa|Música|Teoria/.test(cmd.cat) ? 'net' : /imagem|desenh|logo/i.test(cmd.desc) ? 'img' : 'def'
+/**
+ * Progresso ao vivo para tudo: se o comando demora mais de 2,5 s aparece "⏳ ... ▰▰▱▱" que vai andando;
+ * a primeira resposta em texto entra no lugar dele (a mensagem e editada) e as de midia apagam o aviso.
+ */
+function progress(ctx, cmd) {
+  let h = null, n = 0, done = false, iv = null
+  const fr = FRAMES[kindOf(cmd)], bar = p => '▰'.repeat(Math.round(p / 10)) + '▱'.repeat(10 - Math.round(p / 10))
+  const frame = () => { const p = Math.min(95, Math.round(100 * (1 - Math.exp(-n / 6)))); return `${fr[Math.min(fr.length - 1, Math.floor(n / 3))]}${'.'.repeat(n % 3 + 1)}\n${bar(p)} ${p}%` }
+  const start = setTimeout(async () => {
+    if (done) return; h = await liveOf(ctx)(frame()).catch(() => null)
+    iv = setInterval(() => { if (done || !h) return; n++; if (n > 40) return clearInterval(iv); h.update(frame()).catch(() => {}) }, 3000); iv.unref?.()
+  }, 2500); start.unref?.()
+  const R = ctx.reply, wrap = {}
+  for (const k of Object.keys(R)) wrap[k] = R[k]
+  const finish = async () => { done = true; clearTimeout(start); clearInterval(iv) }
+  // a primeira resposta assume o lugar do aviso
+  ctx.reply = new Proxy(R, { get: (o, k) => {
+    if (k === 'text') return async t => { if (h && !done) { await finish(); const x = h; h = null; return x.update(t) } await finish(); return R.text(t) }
+    if (k === 'live') return async t => { await finish(); if (h) { const x = h; h = null; await x.update(t); return x } return liveOf({ reply: R })(t) }
+    if (typeof o[k] === 'function') return async (...a) => { await finish(); if (h) { const x = h; h = null; x.remove().catch(() => {}) } return o[k](...a) }
+    return o[k]
+  } })
+  return { stop: async fail => { await finish(); if (h) { const x = h; h = null; if (fail) await x.remove().catch(() => {}); else await x.update('✅ Pronto!').catch(() => {}) } } }
+}
+
 export class Commands {
   constructor({ cfg, db, studio, ai, engine, log }) {
     Object.assign(this, { cfg, db, studio, ai, engine, log })
@@ -57,11 +90,14 @@ export class Commands {
     this.log.info(`⚡ /${cmd.names[0]} de ${ctx.name || ctx.chatKey}`)
     this.db.bumpDaily('commands')
     ctx.react('⏳')
+    const prog = progress(ctx, cmd)
     try {
       await (cmd.heavy ? heavy(() => cmd.run(ctx, args.trim())) : cmd.run(ctx, args.trim()))
+      await prog.stop()
       ctx.react('✅')
       if (ctx.owner && m.ownerDelete) ctx.deleteOriginal?.()
     } catch (e) {
+      await prog.stop(true)
       ctx.react('❌')
       this.log.warn(`/${cmd.names[0]} falhou: ${e.message}`)
       await ctx.reply.text('❌ ' + (e.userMsg || e.message || 'Não deu certo. Tente de novo.'))

@@ -56,18 +56,30 @@ export function addGames(add, c) {
   const award = (ctx, pts) => { const p = me(ctx); p.pts += pts; p.coins += pts; p.wins++; save(); return p }
   const seen = (key, q) => { const l = recent.get(key) || []; l.push(q); recent.set(key, l.slice(-30)); return l }
 
-  /** abre uma rodada de pergunta e resposta */
+  /** mensagem ao vivo (editavel); sem suporte, manda mensagens novas */
+  const live = ctx => { const R = ctx.reply; return R.live ? t => R.live(t) : async t => { await R.text(t); return { update: x => R.text(x), remove: async () => {} } } }
+  const bar = (p, n = 10) => '▰'.repeat(Math.max(0, Math.min(n, Math.round(p * n)))) + '▱'.repeat(Math.max(0, n - Math.round(p * n)))
+  const clock = r => { const left = Math.max(0, Math.ceil(((r.limit || 90) * 1000 - (Date.now() - r.at)) / 1000)); return `⏳ ${bar(left / (r.limit || 90))} *${left}s*` }
+  /** fecha a pergunta ao vivo com o resultado (o relogio para) */
+  const close = (r, line) => { clearInterval(r.tick); clearTimeout(r.timer); if (r.h && r.q) r.h.update(`${r.q}\n\n${line}`).catch(() => {}) }
+  /** abre uma rodada de pergunta e resposta; a pergunta em texto vira mensagem ao vivo com relogio */
   const ask = async (ctx, r, send) => {
-    const old = rounds.get(ctx.chatKey); if (old?.timer) clearTimeout(old.timer)
+    const old = rounds.get(ctx.chatKey); if (old) { clearTimeout(old.timer); clearInterval(old.tick) }
     r = { pts: 10, ttl: 3 * 60e3, ...r, at: Date.now(), ans: (r.ans || []).filter(Boolean) }
     rounds.set(ctx.chatKey, r)
-    await send()
-    if (r.limit !== 0) r.timer = setTimeout(() => { if (rounds.get(ctx.chatKey) !== r) return; rounds.delete(ctx.chatKey); ctx.reply.text(`⏰ *Tempo esgotado!*\nResposta: *${r.show}*${r.extra ? NL + r.extra : ''}`).catch(() => {}); r.after?.(ctx) }, (r.limit || 90) * 1000)
-    r.timer?.unref?.()
+    const R = ctx.reply, mk = live(ctx)
+    ctx.reply = new Proxy(R, { get: (o, k) => k === 'text' && !r.h ? async t => { r.q = t; r.h = await mk(t + (r.limit !== 0 ? '\n\n' + clock(r) : '')) } : o[k] })
+    try { await send() } finally { ctx.reply = R }
+    if (r.limit !== 0) {
+      if (r.h) { r.tick = setInterval(() => { if (rounds.get(ctx.chatKey) !== r) return clearInterval(r.tick); r.h.update(r.q + '\n\n' + clock(r)).catch(() => {}) }, 10_000); r.tick.unref?.() }
+      r.timer = setTimeout(() => { if (rounds.get(ctx.chatKey) !== r) return; rounds.delete(ctx.chatKey); close(r, `⏰ *Tempo esgotado!* Resposta: *${r.show}*`); R.text(`⏰ *Tempo esgotado!*\nResposta: *${r.show}*${r.extra ? NL + r.extra : ''}`).catch(() => {}); r.after?.(ctx) }, (r.limit || 90) * 1000)
+      r.timer.unref?.()
+    }
   }
   const win = async (ctx, r) => {
-    clearTimeout(r.timer); rounds.delete(ctx.chatKey)
-    const fast = Date.now() - r.at < 10e3 ? 5 : 0, p = award(ctx, r.pts + fast)
+    rounds.delete(ctx.chatKey)
+    const fast = Date.now() - r.at < 10e3 ? 5 : 0, p = award(ctx, r.pts + fast), secs = ((Date.now() - r.at) / 1000).toFixed(1)
+    close(r, `✅ *${ctx.name || 'Alguém'}* acertou em ${secs}s: *${r.show}*`)
     await ctx.reply.text(`🎉 *${ctx.name || 'Você'} acertou!*${fast ? ' ⚡ +5 de rapidez' : ''}\n✅ ${r.show}${r.extra ? NL + r.extra : ''}\n\n🏅 +${r.pts + fast} pontos (total ${p.pts}) · 🪙 ${p.coins}`)
     await r.after?.(ctx)
   }
@@ -91,7 +103,7 @@ export function addGames(add, c) {
     await ctx.reply.text('💡 *Dica:* ' + (r.hint || [...a].map((ch, i) => /\s/.test(ch) ? '  ' : i === 0 || i % 4 === 0 ? ch.toUpperCase() : '_').join(' ')) + `\n_(agora vale ${r.pts} pontos)_`)
   })
   add(['pular', 'desisto', 'revelar'], cat, 'Desiste da pergunta/jogo aberto e mostra a resposta.', '/pular', async ctx => {
-    const r = rounds.get(ctx.chatKey); if (!r) throw E('Nenhum jogo aberto.'); clearTimeout(r.timer); rounds.delete(ctx.chatKey)
+    const r = rounds.get(ctx.chatKey); if (!r) throw E('Nenhum jogo aberto.'); rounds.delete(ctx.chatKey); close(r, `🏳️ Pulada. Resposta: *${r.show}*`); if (r.h && r.board) r.h.update(r.board(r) + `\n\n🏳️ Desistiram! ${r.show ? 'Era *' + r.show + '*' : ''}`).catch(() => {})
     await ctx.reply.text(`🏳️ A resposta era: *${r.show}*${r.extra ? NL + r.extra : ''}`); await r.after?.(ctx)
   })
   add(['ranking', 'placar', 'pontos'], cat, 'Ranking de pontos dos jogos nesta conversa.', '/ranking', async ctx => {
@@ -200,96 +212,116 @@ export function addGames(add, c) {
   const cur = (ctx, kind) => { const r = rounds.get(ctx.chatKey); return r?.kind === kind ? r : null }
   const end = ctx => rounds.delete(ctx.chatKey)
 
-  // TERMO (palavra de 5 letras)
-  const termoRow = (g, w) => { const res = Array(5).fill('⬛'), left = [...w]; [...g].forEach((ch, i) => { if (ch === w[i]) { res[i] = '🟩'; left[i] = null } }); [...g].forEach((ch, i) => { if (res[i] !== '🟩') { const k = left.indexOf(ch); if (k >= 0) { res[i] = '🟨'; left[k] = null } } }); return res.join('') + '  ' + g.toUpperCase().split('').join(' ') }
+  // TERMO (palavra de 5 letras) – um tabuleiro so, que se atualiza a cada palpite, com teclado
+  const KB = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm']
+  const termoScore = (g, w) => { const res = Array(5).fill('⬛'), left = [...w]; [...g].forEach((ch, i) => { if (ch === w[i]) { res[i] = '🟩'; left[i] = null } }); [...g].forEach((ch, i) => { if (res[i] !== '🟩') { const k = left.indexOf(ch); if (k >= 0) { res[i] = '🟨'; left[k] = null } } }); return res }
+  const termoBoard = (r, reveal = 5) => {
+    const rows = r.rows.map((x, i) => { const n = i === r.rows.length - 1 ? reveal : 5; return x.res.map((e, k) => k < n ? e : '🔄').join('') + '   ' + x.g.toUpperCase().split('').map((ch, k) => k < n ? ch : '·').join(' ') })
+    while (rows.length < 6) rows.push('⬜⬜⬜⬜⬜')
+    const st = {}; for (const x of r.rows) [...x.g].forEach((ch, k) => { const v = x.res[k] === '🟩' ? 3 : x.res[k] === '🟨' ? 2 : 1; st[ch] = Math.max(st[ch] || 0, v) })
+    const kb = KB.map(l => [...l].map(ch => { const v = st[ch], U = ch.toUpperCase(); return v === 3 ? `*${U}*✅` : v === 2 ? `*${U}*🟡` : v === 1 ? `~${U}~` : U }).join(' ')).join(NL)
+    return `🔤 *TERMO*  ${r.rows.length}/6\n\n${rows.join(NL)}\n\n${kb}${r.last ? `\n\n🗣️ ${r.last}` : ''}`
+  }
   const termoTurn = async (ctx, t, explicit) => {
     const r = cur(ctx, 'termo'), g = clean(t).replace(/ /g, ''); if (!r) return false
-    if (g.length !== 5 || !/^[a-z]+$/.test(g) || new Set(g).size < 2 || !/[aeiou]/.test(g)) { if (explicit) await ctx.reply.text('✋ Mande uma palavra de *5 letras*.'); return explicit }
-    r.rows.push(termoRow(g, r.w)); r.at = Date.now()
-    if (g === r.w) { end(ctx); const pts = 5 + (7 - r.rows.length) * 5, p = award(ctx, pts); return !!(await ctx.reply.text(`🟩 *TERMO*\n\n${r.rows.join(NL)}\n\n🎉 *${ctx.name || 'Você'} acertou em ${r.rows.length}/6!* +${pts} pts (🪙 ${p.coins})`)) }
-    if (r.rows.length >= 6) { end(ctx); return !!(await ctx.reply.text(`🟥 *TERMO*\n\n${r.rows.join(NL)}\n\n😵 Acabaram as tentativas! Era *${r.w.toUpperCase()}*`)) }
-    await ctx.reply.text(`🔤 *TERMO* (${r.rows.length}/6)\n\n${r.rows.join(NL)}\n\n🟩 lugar certo · 🟨 tem, mas em outro lugar · ⬛ não tem`); return true
+    if (g.length !== 5 || !/^[a-z]+$/.test(g) || new Set(g).size < 2 || !/[aeiouy]/.test(g)) { if (explicit) await ctx.reply.text('✋ Mande uma palavra de *5 letras*.'); return explicit }
+    if (r.rows.some(x => x.g === g)) { r.last = `${g.toUpperCase()} já foi tentada!`; await r.h.update(termoBoard(r)); return true }
+    const res = termoScore(g, r.w); r.rows.push({ g, res }); r.at = Date.now(); r.last = `${ctx.name || 'Alguém'} chutou *${g.toUpperCase()}*`
+    for (const n of [1, 3]) r.h.update(termoBoard(r, n)) // revela letra por letra
+    if (g === r.w) { end(ctx); const pts = 5 + (7 - r.rows.length) * 5, p = award(ctx, pts); r.last = `🎉 *${ctx.name || 'Você'} acertou em ${r.rows.length}/6!* +${pts} pts (🪙 ${p.coins})`; await r.h.update(termoBoard(r)); await ctx.reply.text(`🟩🟩🟩🟩🟩 *${r.w.toUpperCase()}*!\n🎉 ${ctx.name || 'Você'} venceu o Termo! +${pts} pts`); return true }
+    if (r.rows.length >= 6) { end(ctx); r.last = `😵 Acabaram as tentativas! Era *${r.w.toUpperCase()}*`; await r.h.update(termoBoard(r)); return true }
+    await r.h.update(termoBoard(r)); return true
   }
-  add(['termo', 'wordle', 'palavradodia'], cat, 'Adivinhe a palavra de 5 letras em 6 tentativas (🟩🟨⬛). Digite as palavras direto no chat.', '/termo  ·  /termo sorte', async (ctx, a) => {
-    const r = cur(ctx, 'termo'); if (r && a) return termoTurn(ctx, a, true)
-    game(ctx, { kind: 'termo', w: pick(TERMO), rows: [], show: '', onText: termoTurn }); rounds.get(ctx.chatKey).show = rounds.get(ctx.chatKey).w.toUpperCase()
-    await ctx.reply.text('🔤 *TERMO* – adivinhe a palavra de *5 letras*!\n\n⬜⬜⬜⬜⬜\n\nDigite uma palavra no chat (sem acentos). 6 tentativas.\n_/pular para desistir_')
+  add(['termo', 'wordle', 'palavradodia'], cat, 'Adivinhe a palavra de 5 letras em 6 tentativas. O tabuleiro se atualiza sozinho: 🟩 lugar certo, 🟨 lugar errado, teclado mostra as letras usadas.', '/termo', async (ctx, a) => {
+    const r0 = cur(ctx, 'termo'); if (r0 && a) return termoTurn(ctx, a, true)
+    const r = game(ctx, { kind: 'termo', w: pick(TERMO), rows: [], onText: termoTurn, board: termoBoard }); r.show = r.w.toUpperCase(); r.last = 'Digite uma palavra de 5 letras no chat (sem acento)'
+    r.h = await live(ctx)(termoBoard(r))
   })
-  // ADIVINHE O NUMERO
-  add(['adivinhenumero', 'numerosecreto', 'chute'], cat, 'Pensei num número de 1 a 100 (ou até onde você quiser). Chute no chat: eu digo se é maior ou menor.', '/adivinhenumero  ·  /adivinhenumero 1000', async (ctx, a) => {
+  // ADIVINHE O NUMERO – faixa que vai fechando
+  const numBoard = r => { const L0 = r.lo, H0 = r.hi, w = 20, a = Math.floor((L0 - 1) / r.max * w), b = Math.ceil(H0 / r.max * w); return `🔢 *Número secreto* (1 a ${r.max.toLocaleString('pt-BR')})\n\n${'▱'.repeat(a)}${'▰'.repeat(Math.max(1, b - a))}${'▱'.repeat(Math.max(0, w - b))}\nEstá entre *${L0.toLocaleString('pt-BR')}* e *${H0.toLocaleString('pt-BR')}*\n\n${r.log.slice(-6).join(NL) || '_chute um número no chat_'}${r.last ? NL + NL + r.last : ''}` }
+  add(['adivinhenumero', 'numerosecreto', 'chute'], cat, 'Pensei num número: chute no chat e a faixa vai fechando (maior/menor) na mesma mensagem.', '/adivinhenumero  ·  /adivinhenumero 1000', async (ctx, a) => {
     const max = Math.min(1e6, Math.max(10, +(a.match(/\d+/) || [100])[0])), n = 1 + Math.floor(Math.random() * max)
-    game(ctx, { kind: 'num', n, max, tries: 0, show: String(n), onText: async (cx, t, ex) => { const g = +String(t).replace(/[^\d]/g, ''); if (!/^\s*\d+\s*$/.test(t)) { if (ex) await cx.reply.text('Mande só o número.'); return ex } const r = cur(cx, 'num'); r.tries++; r.at = Date.now()
-      if (g === r.n) { end(cx); const pts = Math.max(3, 20 - r.tries * 2), p = award(cx, pts); await cx.reply.text(`🎯 *${cx.name || 'Você'} acertou!* Era *${r.n}* (${r.tries} chutes) · +${pts} pts · 🪙 ${p.coins}`) }
-      else await cx.reply.text(`${g < r.n ? '📈 É *MAIOR* que' : '📉 É *MENOR* que'} ${g}  _(chute ${r.tries})_`); return true } })
-    await ctx.reply.text(`🔢 Pensei num número de *1 a ${max.toLocaleString('pt-BR')}*.\nChute no chat!`)
+    const r = game(ctx, { kind: 'num', n, max, lo: 1, hi: max, log: [], show: String(n), board: numBoard, onText: async (cx, t, ex) => { if (!/^\s*\d+\s*$/.test(t)) { if (ex) await cx.reply.text('Mande só o número.'); return ex } const g = +t, r = cur(cx, 'num'); r.at = Date.now()
+      if (g === r.n) { end(cx); const pts = Math.max(3, 20 - r.log.length * 2), p = award(cx, pts); r.lo = r.hi = g; r.log.push(`🎯 ${g} – ${cx.name || ''}`); r.last = `🎉 *${cx.name || 'Você'} acertou em ${r.log.length} chutes!* +${pts} pts · 🪙 ${p.coins}`; await r.h.update(numBoard(r)); await cx.reply.text(`🎯 *${g}!* ${cx.name || 'Você'} acertou! +${pts} pts`); return true }
+      if (g < r.n) r.lo = Math.max(r.lo, g + 1); else r.hi = Math.min(r.hi, g - 1)
+      r.log.push(`${g < r.n ? '📈' : '📉'} ${g} → é ${g < r.n ? '*maior*' : '*menor*'}  _(${cx.name || ''})_`); r.last = ''; await r.h.update(numBoard(r)); return true } })
+    r.h = await live(ctx)(numBoard(r))
   })
-  // JOGO DA VELHA contra o robo
+  // JOGO DA VELHA contra o robo – o tabuleiro e uma mensagem so
   const LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]]
   const winner = b => { for (const [x, y, z] of LINES) if (b[x] && b[x] === b[y] && b[x] === b[z]) return b[x]; return b.every(Boolean) ? 'E' : null }
   const minimax = (b, me) => { const w = winner(b); if (w) return { s: w === 'O' ? 10 : w === 'X' ? -10 : 0 }; let best = { s: me === 'O' ? -99 : 99 }; for (let i = 0; i < 9; i++) if (!b[i]) { b[i] = me; const r = minimax(b, me === 'O' ? 'X' : 'O'); b[i] = null; if (me === 'O' ? r.s > best.s : r.s < best.s) best = { s: r.s, i } } return best }
   const vb = b => b.map((v, i) => v === 'X' ? '❌' : v === 'O' ? '⭕' : ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣'][i]).reduce((s, x, i) => s + x + (i % 3 === 2 ? NL : ''), '')
-  add(['velha', 'jogodavelha', 'tictactoe'], cat, 'Jogo da velha contra o robô (fácil ou impossível). Mande o número da casa (1-9).', '/velha  ·  /velha impossivel', async (ctx, a) => {
+  const velhaBoard = r => `⭕❌ *Jogo da velha*${r.hard ? ' 😈 impossível' : ''}\n\n${vb(r.b)}\n${r.last || 'Sua vez! Mande o número da casa.'}`
+  add(['velha', 'jogodavelha', 'tictactoe'], cat, 'Jogo da velha contra o robô (fácil ou impossível). Mande o número da casa e o tabuleiro se atualiza.', '/velha  ·  /velha impossivel', async (ctx, a) => {
     const hard = /imposs|dific|hard/i.test(a), r0 = cur(ctx, 'velha'); if (r0 && /^\s*[1-9]\s*$/.test(a)) return r0.onText(ctx, a, true)
-    game(ctx, { kind: 'velha', b: Array(9).fill(null), hard, show: 'jogo cancelado', onText: async (cx, t, ex) => { const r = cur(cx, 'velha'), i = +String(t).trim() - 1; if (!/^\s*[1-9]\s*$/.test(t)) { if (ex) await cx.reply.text('Mande um número de 1 a 9.'); return ex }
-      if (r.b[i]) { await cx.reply.text('⛔ Casa ocupada!'); return true } r.b[i] = 'X'; r.at = Date.now()
-      let w = winner(r.b); if (!w) { const free = r.b.map((v, k) => v ? -1 : k).filter(k => k >= 0), mv = r.hard || Math.random() < 0.55 ? minimax([...r.b], 'O').i : pick(free); r.b[mv] = 'O'; w = winner(r.b) }
-      if (w) { end(cx); if (w === 'X') { const p = award(cx, r.hard ? 50 : 15); return !!(await cx.reply.text(vb(r.b) + `\n🎉 *Você venceu!* +${r.hard ? 50 : 15} pts · 🪙 ${p.coins}`)) } return !!(await cx.reply.text(vb(r.b) + (w === 'O' ? '\n🤖 *Eu venci!* Tenta de novo: /velha' : '\n🤝 *Deu velha!* (empate)'))) }
-      await cx.reply.text(vb(r.b) + '\nSua vez! (número da casa)'); return true } })
-    await ctx.reply.text(`⭕❌ *Jogo da velha* ${hard ? '(modo impossível 😈)' : ''}\nVocê é ❌. Mande o número da casa:\n\n` + vb(Array(9).fill(null)))
+    const r = game(ctx, { kind: 'velha', b: Array(9).fill(null), hard, show: '', board: velhaBoard, onText: async (cx, t, ex) => { const r = cur(cx, 'velha'), i = +String(t).trim() - 1; if (!/^\s*[1-9]\s*$/.test(t)) { if (ex) await cx.reply.text('Mande um número de 1 a 9.'); return ex }
+      if (r.b[i]) { r.last = '⛔ Essa casa já está ocupada!'; await r.h.update(velhaBoard(r)); return true }
+      r.b[i] = 'X'; r.at = Date.now(); let w = winner(r.b)
+      if (!w) { r.last = '🤖 Pensando...'; r.h.update(velhaBoard(r)); const free = r.b.map((v, k) => v ? -1 : k).filter(k => k >= 0), mv = r.hard || Math.random() < 0.55 ? minimax([...r.b], 'O').i : pick(free); r.b[mv] = 'O'; w = winner(r.b); r.last = `🤖 Joguei na casa ${mv + 1}. Sua vez!` }
+      if (w) { end(cx); const pts = r.hard ? 50 : 15; if (w === 'X') { const p = award(cx, pts); r.last = `🎉 *${cx.name || 'Você'} venceu!* +${pts} pts · 🪙 ${p.coins}` } else r.last = w === 'O' ? '🤖 *Eu venci!* Revanche? /velha' : '🤝 *Deu velha!* (empate)' }
+      await r.h.update(velhaBoard(r)); return true } })
+    r.h = await live(ctx)(velhaBoard(r))
   })
-  // MASTERMIND (codigo de 4 digitos)
-  add(['quebrecodigo', 'senhasecreta', 'mastermind'], cat, 'Descubra o código secreto de 4 dígitos diferentes. 🎯 = dígito no lugar certo · ⚪ = existe, mas em outro lugar. 10 tentativas.', '/quebrecodigo', async ctx => {
+  // QUEBRE O CODIGO (mastermind)
+  const codBoard = r => `🔐 *Código secreto*  ${r.rows.length}/10\n\n${r.rows.map(x => `${x.g.split('').join(' ')}   ${'🎯'.repeat(x.b)}${'⚪'.repeat(x.w)}${!x.b && !x.w ? '✖️' : ''}`).join(NL) || '_mande 4 dígitos diferentes, ex: 1234_'}\n${'▫️ ▫️ ▫️ ▫️\n'.repeat(Math.max(0, Math.min(3, 10 - r.rows.length)))}\n🎯 lugar certo · ⚪ existe em outro lugar${r.last ? NL + NL + r.last : ''}`
+  add(['quebrecodigo', 'senhasecreta', 'mastermind'], cat, 'Descubra o código secreto de 4 dígitos diferentes em 10 tentativas. O painel se atualiza a cada palpite.', '/quebrecodigo', async ctx => {
     const code = shuffle([...'0123456789']).slice(0, 4).join('')
-    game(ctx, { kind: 'cod', code, rows: [], show: code, onText: async (cx, t, ex) => { const g = String(t).trim(); if (!/^\d{4}$/.test(g) || new Set(g).size !== 4) { if (ex) await cx.reply.text('Mande 4 dígitos *diferentes*. Ex: 1234'); return ex } const r = cur(cx, 'cod'); r.at = Date.now()
-      const b = [...g].filter((d, i) => r.code[i] === d).length, w = [...g].filter(d => r.code.includes(d)).length - b; r.rows.push(`${g.split('').join(' ')}  →  ${'🎯'.repeat(b)}${'⚪'.repeat(w)}${!b && !w ? '✖️' : ''}`)
-      if (b === 4) { end(cx); const pts = Math.max(5, 35 - r.rows.length * 3), p = award(cx, pts); return !!(await cx.reply.text(`🔓 *CÓDIGO QUEBRADO!*\n\n${r.rows.join(NL)}\n\n🎉 ${cx.name || 'Você'} em ${r.rows.length} tentativas · +${pts} pts · 🪙 ${p.coins}`)) }
-      if (r.rows.length >= 10) { end(cx); return !!(await cx.reply.text(`🔒 Acabaram as tentativas! O código era *${r.code}*\n\n${r.rows.join(NL)}`)) }
-      await cx.reply.text(`🔐 *Código* (${r.rows.length}/10)\n\n${r.rows.join(NL)}`); return true } })
-    await ctx.reply.text('🔐 *Código secreto!* Pensei em 4 dígitos *diferentes* (ex: 0 3 7 9).\nMande seu palpite no chat: *1234*\n\n🎯 lugar certo · ⚪ existe em outro lugar')
+    const r = game(ctx, { kind: 'cod', code, rows: [], show: code, board: codBoard, onText: async (cx, t, ex) => { const g = String(t).trim(); if (!/^\d{4}$/.test(g) || new Set(g).size !== 4) { if (ex) await cx.reply.text('Mande 4 dígitos *diferentes*. Ex: 1234'); return ex } const r = cur(cx, 'cod'); r.at = Date.now()
+      const b = [...g].filter((d, i) => r.code[i] === d).length, w = [...g].filter(d => r.code.includes(d)).length - b; r.rows.push({ g, b, w }); r.last = `🗣️ ${cx.name || 'Alguém'} tentou ${g}`
+      if (b === 4) { end(cx); const pts = Math.max(5, 35 - r.rows.length * 3), p = award(cx, pts); r.last = `🔓 *${cx.name || 'Você'} quebrou o código em ${r.rows.length}!* +${pts} pts · 🪙 ${p.coins}`; await r.h.update(codBoard(r)); await cx.reply.text(`🔓 Código *${r.code}* quebrado por ${cx.name || 'você'}!`); return true }
+      if (r.rows.length >= 10) { end(cx); r.last = `🔒 Acabaram as tentativas! Era *${r.code}*` }
+      await r.h.update(codBoard(r)); return true } })
+    r.h = await live(ctx)(codBoard(r))
   })
   // DIGITACAO
-  add(['digitacao', 'digitar', 'velocidade'], cat, 'Quem digitar a frase primeiro (sem erros) ganha!', '/digitacao', async ctx => {
+  add(['digitacao', 'digitar', 'velocidade'], cat, 'Quem digitar a frase primeiro (sem erros) ganha! O relógio corre na mensagem.', '/digitacao', async ctx => {
     const f = pick(FRASES), shown = f.split('').join('​') // invisivel: impede copiar e colar
     await ask(ctx, { ans: [f], show: f, pts: 10, limit: 60, check: g => clean(g) === clean(f), extra: '' }, () => ctx.reply.text(`⌨️ *Digite o mais rápido possível:*\n\n_${shown}_`))
-    const r = rounds.get(ctx.chatKey); if (r) { const t0 = r.at; r.extra = ''; const w = r.check; r.check = g => { const ok = w(g); if (ok) r.extra = `⏱️ ${((Date.now() - t0) / 1000).toFixed(1)} s · ${Math.round(clean(f).length / 5 / ((Date.now() - t0) / 60000))} palavras/min`; return ok } }
+    const r = rounds.get(ctx.chatKey); if (r) { const t0 = r.at, w = r.check; r.check = g => { const ok = w(g); if (ok) r.extra = `⏱️ ${((Date.now() - t0) / 1000).toFixed(1)} s · ${Math.round(clean(f).length / 5 / ((Date.now() - t0) / 60000))} palavras/min`; return ok } }
   })
-  // BLACKJACK (21)
+  // BLACKJACK (21) – mesa ao vivo, o robo vira as cartas uma a uma
   const deck = () => shuffle(['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'].flatMap(v => ['♠️', '♥️', '♦️', '♣️'].map(s => v + s)))
   const total = h => { let t = 0, a = 0; for (const c0 of h) { const v = c0.replace(/[^\dAJQK]/g, ''); if (v === 'A') { a++; t += 11 } else t += /[JQK]/.test(v) ? 10 : +v } while (t > 21 && a--) t -= 10; return t }
-  const bjShow = (r, hide) => `🃏 *Blackjack* (aposta ${r.v} 🪙)\n\n🤖 Robô: ${hide ? r.d[0] + ' 🂠' : r.d.join(' ') + ` = *${total(r.d)}*`}\n🙋 Você: ${r.p.join(' ')} = *${total(r.p)}*`
+  const bjShow = r => `🃏 *Blackjack* · aposta ${r.v} 🪙\n\n🤖 Robô: ${r.hide ? r.d[0] + ' 🂠' : r.d.join(' ') + ` = *${total(r.d)}*`}\n🙋 ${r.n}: ${r.p.join(' ')} = *${total(r.p)}*${total(r.p) > 21 ? ' 💥' : ''}\n\n${r.last || 'Digite *mais* (pedir carta) ou *parar*.'}`
   const bjEnd = async (ctx, r) => {
-    while (total(r.d) < 17) r.d.push(r.k.pop()); end(ctx)
+    end(ctx); r.hide = false; r.last = '🤖 Virando as cartas...'; r.h.update(bjShow(r))
+    while (total(r.p) <= 21 && total(r.d) < 17) { r.d.push(r.k.pop()); r.h.update(bjShow(r)) }
     const p = total(r.p), d = total(r.d), pl = me(ctx), bj = p === 21 && r.p.length === 2, res = p > 21 ? -1 : d > 21 || p > d ? 1 : p === d ? 0 : -1, gain = res > 0 ? Math.round(r.v * (bj ? 1.5 : 1)) : res < 0 ? -r.v : 0
     pl.coins += gain; if (gain > 0) pl.wins++; save()
-    await ctx.reply.text(bjShow(r) + `\n\n${res > 0 ? `🎉 *Você ganhou +${gain} 🪙*${bj ? ' (BLACKJACK!)' : ''}` : res < 0 ? `💸 *Perdeu ${r.v} 🪙*${p > 21 ? ' (estourou!)' : ''}` : '🤝 *Empate* (devolvido)'}\nSaldo: ${pl.coins} 🪙`)
+    r.last = `${res > 0 ? `🎉 *Ganhou +${gain} 🪙*${bj ? ' (BLACKJACK!)' : d > 21 ? ' (o robô estourou!)' : ''}` : res < 0 ? `💸 *Perdeu ${r.v} 🪙*${p > 21 ? ' (estourou!)' : ''}` : '🤝 *Empate* (aposta devolvida)'}\nSaldo: ${pl.coins} 🪙`
+    await r.h.update(bjShow(r))
   }
   const bjTurn = async (ctx, t, ex) => {
     const r = cur(ctx, 'bj'), n = clean(t); if (!r) return false
     if ((ctx.phone || ctx.sender) !== r.who) return false
-    if (/^(mais|carta|pedir|hit|m)$/.test(n)) { r.p.push(r.k.pop()); r.at = Date.now(); if (total(r.p) >= 21) return !!(await bjEnd(ctx, r)) || true; await ctx.reply.text(bjShow(r, true) + '\n\n*mais* ou *parar*?'); return true }
+    if (/^(mais|carta|pedir|hit|m)$/.test(n)) { r.p.push(r.k.pop()); r.at = Date.now(); r.last = ''; if (total(r.p) >= 21) { await bjEnd(ctx, r); return true } await r.h.update(bjShow(r)); return true }
     if (/^(parar|para|stop|p|ficar)$/.test(n)) { await bjEnd(ctx, r); return true }
     if (ex) await ctx.reply.text('Responda *mais* ou *parar*.'); return ex
   }
-  add(['blackjack', '21', 'vinteeum'], cat, 'Blackjack (21) contra o robô, valendo moedas. Depois responda "mais" ou "parar".', '/blackjack 50', async (ctx, a) => {
+  add(['blackjack', '21', 'vinteeum'], cat, 'Blackjack (21) contra o robô, valendo moedas. Responda "mais" ou "parar"; a mesa se atualiza na mesma mensagem.', '/blackjack 50', async (ctx, a) => {
     const r0 = cur(ctx, 'bj'); if (r0 && /mais|parar|carta|stop/i.test(a)) return bjTurn(ctx, a, true)
-    const [, v] = bet(ctx, a, 20), k = deck(), r = game(ctx, { kind: 'bj', who: ctx.phone || ctx.sender, v, k, p: [k.pop(), k.pop()], d: [k.pop(), k.pop()], show: 'partida cancelada', onText: bjTurn })
-    if (total(r.p) === 21) return bjEnd(ctx, r)
-    await ctx.reply.text(bjShow(r, true) + '\n\nDigite *mais* (pedir carta) ou *parar*.')
+    const [, v] = bet(ctx, a, 20), k = deck(), r = game(ctx, { kind: 'bj', who: ctx.phone || ctx.sender, n: ctx.name || 'Você', v, k, p: [k.pop(), k.pop()], d: [k.pop(), k.pop()], hide: true, show: '', board: bjShow, onText: bjTurn })
+    r.h = await live(ctx)(bjShow(r)); if (total(r.p) === 21) await bjEnd(ctx, r)
   })
-  // CACA-NIQUEL e ROLETA (moedas)
-  add(['slot', 'cacaniquel', 'maquininha'], cat, 'Caça-níquel de mentirinha valendo moedas do jogo 🎰 (não é dinheiro de verdade).', '/slot 20', async (ctx, a) => {
+  // CACA-NIQUEL e ROLETA (moedas) – animados
+  add(['slot', 'cacaniquel', 'maquininha'], cat, 'Caça-níquel animado valendo moedas do jogo 🎰 (não é dinheiro de verdade).', '/slot 20', async (ctx, a) => {
     const [p, v] = bet(ctx, a, 10), W = [30, 25, 20, 12, 8, 4, 1], roll = () => { let x = Math.random() * 100; for (let i = 0; i < W.length; i++) if ((x -= W[i]) < 0) return i; return 0 }, r = [roll(), roll(), roll()]
     const mult = r[0] === r[1] && r[1] === r[2] ? [3, 4, 5, 8, 12, 25, 77][r[0]] : r[0] === r[1] || r[1] === r[2] || r[0] === r[2] ? 1.5 : 0, gain = Math.round(v * mult) - v
     p.coins += gain; save()
-    await ctx.reply.text(`🎰 *CAÇA-NÍQUEL*\n\n┃ ${r.map(i => SLOT[i]).join(' ┃ ')} ┃\n\n${mult >= 3 ? `🎉🎉 *JACKPOT x${mult}!* +${gain} 🪙` : mult ? `✨ Par! +${gain} 🪙` : `💸 Perdeu ${v} 🪙`}\nSaldo: ${p.coins} 🪙\n_(moedas do jogo, sem valor real)_`)
+    const fr = stop => `🎰 *CAÇA-NÍQUEL* · ${v} 🪙\n\n┃ ${[0, 1, 2].map(i => i < stop ? SLOT[r[i]] : pick(SLOT)).join(' ┃ ')} ┃\n${stop < 3 ? '\n🔄 girando...' : ''}`
+    const h = await live(ctx)(fr(0)); for (const s of [0, 1, 2]) h.update(fr(s) + ' '.repeat(s))
+    await h.update(fr(3) + `\n${mult >= 3 ? `🎉🎉 *JACKPOT x${mult}!* +${gain} 🪙` : mult ? `✨ Par! +${gain} 🪙` : `💸 Perdeu ${v} 🪙`}\nSaldo: ${p.coins} 🪙\n_(moedas do jogo, sem valor real)_`)
   })
-  add(['roletacassino', 'roleta2', 'apostar'], cat, 'Roleta valendo moedas: aposte em vermelho, preto, par, ímpar ou um número (0-36).', '/roletacassino 50 vermelho  ·  /roletacassino 10 17', async (ctx, a) => {
+  add(['roletacassino', 'roleta2', 'apostar'], cat, 'Roleta animada valendo moedas: aposte em vermelho, preto, par, ímpar ou um número (0-36).', '/roletacassino 50 vermelho  ·  /roletacassino 10 17', async (ctx, a) => {
     const t = norm(a), [p, v] = bet(ctx, (t.match(/^\s*(\d+|tudo)/) || [, 10])[1] + '', 10), on = t.replace(/^\s*(\d+|tudo)\s*/, '').trim() || 'vermelho'
-    const RED = [1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36], n = Math.floor(Math.random() * 37), col = n === 0 ? 'verde' : RED.includes(n) ? 'vermelho' : 'preto'
+    const RED = [1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36], n = Math.floor(Math.random() * 37), colOf = x => x === 0 ? 'verde' : RED.includes(x) ? 'vermelho' : 'preto', col = colOf(n), dot = x => ({ verde: '🟢', vermelho: '🔴', preto: '⚫' })[colOf(x)]
     const num = /^\d+$/.test(on) ? +on : null, ok = num !== null ? num === n : /verm/.test(on) ? col === 'vermelho' : /pret/.test(on) ? col === 'preto' : /^par/.test(on) ? n && n % 2 === 0 : /impar/.test(on) ? n % 2 === 1 : null
     if (ok === null) throw E('Aposte em: *vermelho, preto, par, ímpar* ou um *número*. Ex: */roletacassino 50 vermelho*')
     const gain = ok ? v * (num !== null ? 35 : 1) : -v; p.coins += gain; save()
-    await ctx.reply.text(`🎡 *Roleta girando...*\n\n${col === 'vermelho' ? '🔴' : col === 'preto' ? '⚫' : '🟢'} Caiu no *${n}* (${col})\n\n${ok ? `🎉 Você ganhou +${gain} 🪙` : `💸 Perdeu ${v} 🪙`}\nSaldo: ${p.coins} 🪙`)
+    const head = `🎡 *ROLETA* · ${v} 🪙 no *${on}*\n\n`, h = await live(ctx)(head + '🌀 girando...')
+    for (let i = 0; i < 3; i++) { const x = Math.floor(Math.random() * 37); h.update(head + `${dot(x)} ${x}   🌀${'.'.repeat(i + 1)}`) }
+    await h.update(head + `${dot(n)} Caiu no *${n}* (${col})\n\n${ok ? `🎉 Você ganhou +${gain} 🪙` : `💸 Perdeu ${v} 🪙`}\nSaldo: ${p.coins} 🪙`)
   })
   // ADEDONHA (stop)
   add(['adedonha', 'stop', 'listapalavras'], cat, 'Sorteia uma letra e as categorias do Stop/Adedonha. Valendo!', '/adedonha', async ctx => {
@@ -311,9 +343,11 @@ export function addGames(add, c) {
       if (B.order.length >= 75) return ctx.reply.text('Todas as pedras saíram!')
       let n; do n = 1 + Math.floor(Math.random() * 75); while (B.drawn.has(n)); B.drawn.add(n); B.order.push(n)
       const w = [...B.cards].filter(([, x]) => full(x.g, B.drawn)).map(([k, x]) => [k, x])
-      let msg = `🎱 Pedra *${'BINGO'[Math.floor((n - 1) / 15)]}-${n}*\n\nSaíram (${B.order.length}): ${B.order.slice(-15).join(' · ')}`
-      if (w.length) { B.won = true; msg += `\n\n🎉🎉 *BINGO!* ${w.map(([, x]) => x.n).join(', ')} completou uma linha!`; for (const [k] of w) { const p = board(ctx.chatKey)[k]; if (p) { p.pts += 50; p.coins += 200; p.wins++ } } save() }
-      return ctx.reply.text(msg)
+      const panel = extra => `🎱 *BINGO* · ${B.cards.size} cartela(s) · ${B.order.length}/75\n\n🔔 Última pedra: *${'BINGO'[Math.floor((n - 1) / 15)]}-${n}*\n\n${'BINGO'.split('').map((ch, k) => `*${ch}* ${[...B.drawn].filter(x => x > k * 15 && x <= k * 15 + 15).sort((x, y) => x - y).map(x => x === n ? `[${x}]` : x).join(' ') || '–'}`).join(NL)}${extra ? NL + NL + extra : NL + NL + '_/bingo sortear para a próxima_'}`
+      const tease = shuffle(Array.from({ length: 75 }, (_, i) => i + 1).filter(x => !B.drawn.has(x))).slice(0, 2)
+      if (!B.h) B.h = await live(ctx)(`🎱 *BINGO*\n\n🌀 Sorteando...`); for (const x of tease) B.h.update(`🎱 *BINGO*\n\n🌀 Sorteando... ${x}`)
+      if (w.length) { B.won = true; for (const [k] of w) { const p = board(ctx.chatKey)[k]; if (p) { p.pts += 50; p.coins += 200; p.wins++ } } save(); await B.h.update(panel(`🎉🎉 *BINGO!* ${w.map(([, x]) => x.n).join(', ')} completou uma linha! (+50 pts, +200 🪙)`)); return ctx.reply.text(`🎉🎉 *BINGO!* ${w.map(([, x]) => x.n).join(', ')} ganhou!`) }
+      return B.h.update(panel())
     }
     if (/minha|ver/i.test(a) && B.cards.get(id)) return ctx.reply.image(await sharp(Buffer.from(cardSvg(B.cards.get(id).g, B.drawn, B.cards.get(id).n))).jpeg({ quality: 90 }).toBuffer(), '🎟️ Sua cartela (amarelo = já saiu)')
     if (B.cards.get(id)) return ctx.reply.text('🎟️ Você já tem cartela. Veja com */bingo minha*.')

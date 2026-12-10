@@ -131,6 +131,11 @@ export function addCall(add, c) {
   add(['baixarligacao', 'abaixarligacao', 'baixarvolume', 'abaixarvolume', 'menosvolume'], cat, `Abaixa ${STEP}% do volume da música na ligação (ao vivo).`, '/baixarligacao', (ctx, a) => volume(ctx, a, -1), { admin: true })
   add(['aumentarligacao', 'aumentarvolume', 'maisvolume', 'subirvolume'], cat, `Aumenta ${STEP}% do volume da música na ligação (ao vivo).`, '/aumentarligacao', (ctx, a) => volume(ctx, a, +1), { admin: true })
 
+  add(['desmutarligacao', 'dessilenciarligacao', 'somligacaoon'], cat, 'Se alguém silenciou o robô na chamada, ele fica mudo (música pausada). Este comando tira o silêncio.', '/desmutarligacao', async ctx => {
+    const m = cm(); if (!m.call) return ctx.reply.text('Nenhuma ligação em andamento.')
+    try { m.call.mute?.(false) } catch {} globalThis.__callMuted = false; await ctx.reply.text('🔊 Robô com som de novo na chamada.')
+  }, { admin: true })
+
   add(['diarioligacao', 'logligacao'], cat, 'Mostra o que aconteceu nas últimas ligações (para achar problemas).', '/diarioligacao  ·  /diarioligacao limpar', async (ctx, a) => {
     if (/limpar|apagar/i.test(a || '')) { cm().st.trace = []; cm().save(); return ctx.reply.text('🧹 Diário limpo.') }
     const l = cm().status().trace; await ctx.reply.text(`📋 *Diário das ligações*\n\n${l.length ? l.slice(-25).join('\n') : '_(nada ainda)_'}`)

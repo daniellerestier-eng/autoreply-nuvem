@@ -460,32 +460,43 @@ export class SignalingBridge {
     // liga o audio dos outros ANTES do nosso -> "No local audio stream" -> aborta (robo mudo, todos veem "reconectando").
     // Truque: enquanto o audio do robo nao existe, o motor recebe a lista com os outros como "chamando" (outgoing) e
     // transaction-id 1 a menos; ele pula os outros, cria o audio do robo e, logo depois, recebe a lista real (tx real).
+    // robo: chamada em grupo. O motor so cria o audio do robo se ele for o 1o da lista quando a midia liga; senao
+    // falha com "No local audio stream" (robo mudo, todos veem "reconectando"). Agora a lista real passa direto
+    // (a eleicao do relay precisa dos outros conectados) e, SE der essa falha, recupera: esconde os outros por um
+    // instante (o motor fica "sozinho" e cria o audio do robo sobre a midia que ja subiu) e devolve a lista real.
+    // Depois disso o motor fica alguns numeros de versao na frente do servidor: as proximas listas sao renumeradas.
     #groupOrderTrick = (node, msg, voip, encodeBinaryNode) => {
         const g = globalThis.__gcall;
         const gi = Array.isArray(node.content) ? node.content.find((c) => c?.tag === "group_info") : null, tx = Number(gi?.attrs?.["transaction-id"]);
         if (!gi || !Number.isFinite(tx)) return false;
-        const asIs = (why) => { if (why) vlog(`[Signaling] GRUPO: truque da ordem nao aplicado (${why})`); if (g.pendingReal && g.pendingReal.tx <= tx) { g.pendingReal = null; clearTimeout(g.pendingT); } g.engTx = Math.max(g.engTx || 0, tx); return false; };
-        if (g.selfAudio || !g.selfNum) return asIs("");
-        if (!(tx - 1 > (g.engTx || 0))) return asIs(`tx ${tx} colado no ${g.engTx}`);
         const cl = (n) => (n && typeof n === "object" && !(n instanceof Uint8Array)) ? { tag: n.tag, attrs: { ...(n.attrs || {}) }, content: Array.isArray(n.content) ? n.content.map(cl) : n.content } : n;
-        const clone = cl(node), cgi = clone.content.find((c) => c?.tag === "group_info");
-        let n = 0;
-        for (const u of (Array.isArray(cgi.content) ? cgi.content : [])) if (u?.tag === "user" && String(u.attrs.jid || "").split(/[:@]/)[0] !== g.selfNum && u.attrs.state === "connected") { u.attrs.state = "outgoing"; n++; }
-        if (!n) return asIs("ninguem conectado ainda");
-        cgi.attrs["transaction-id"] = String(tx - 1);
-        vlog(`[Signaling] GRUPO: truque da ordem: ${n} participante(s) como "chamando" (tx ${tx - 1}) p/ o motor criar o audio do robo primeiro; lista real (tx ${tx}) em seguida`);
-        voip.handleSignalingMessage({ ...msg, payload: Buffer.from(encodeBinaryNode(clone)).toString("base64") });
-        g.engTx = tx - 1;
-        clearTimeout(g.pendingT);
-        g.pendingReal = { msg, voip, tx };
-        globalThis.__gFeedPending = (why) => {
-            const p = g.pendingReal; if (!p) return;
-            g.pendingReal = null; clearTimeout(g.pendingT);
-            vlog(`[Signaling] GRUPO: entregando a lista real (tx ${p.tx}) ao motor (${why})`);
-            try { p.voip.handleSignalingMessage(p.msg); g.engTx = Math.max(g.engTx || 0, p.tx); } catch (e) { verr("[Signaling] lista real:", e?.message || e); }
+        const giOf = (n) => n.content.find((c) => c?.tag === "group_info");
+        const feed = (n) => voip.handleSignalingMessage({ ...msg, payload: Buffer.from(encodeBinaryNode(n)).toString("base64") });
+        g.lastReal = cl(node);
+        globalThis.__gRecover = () => {
+            if (g.selfAudio || g.pendingReal || !g.lastReal || !g.selfNum || (g.recov || 0) >= 3) return;
+            const hid = cl(g.lastReal), hgi = giOf(hid); let n = 0;
+            for (const u of (Array.isArray(hgi.content) ? hgi.content : [])) if (u?.tag === "user" && String(u.attrs.jid || "").split(/[:@]/)[0] !== g.selfNum && u.attrs.state === "connected") { u.attrs.state = "outgoing"; n++; }
+            if (!n) return;
+            g.recov = (g.recov || 0) + 1; g.engTx = (g.engTx || 0) + 1; hgi.attrs["transaction-id"] = String(g.engTx);
+            vlog(`[Signaling] GRUPO: recuperando (${g.recov}/3): ${n} participante(s) escondidos (tx ${g.engTx}) p/ o motor criar o audio do robo`);
+            try { feed(hid); } catch (e) { verr("[Signaling] recuperar:", e?.message || e); return; }
+            g.pendingReal = true; clearTimeout(g.pendingT);
+            globalThis.__gFeedPending = (why) => {
+                if (!g.pendingReal) return; g.pendingReal = null; clearTimeout(g.pendingT);
+                const r = cl(g.lastReal); g.engTx += 1; giOf(r).attrs["transaction-id"] = String(g.engTx);
+                vlog(`[Signaling] GRUPO: devolvendo a lista real (tx ${g.engTx}) ao motor (${why})`);
+                try { feed(r); } catch (e) { verr("[Signaling] lista real:", e?.message || e); }
+            };
+            g.pendingT = setTimeout(() => globalThis.__gFeedPending?.("4s sem o audio do robo"), 4000);
         };
-        g.pendingT = setTimeout(() => globalThis.__gFeedPending?.("5s sem o audio do robo"), 5000);
-        return true;
+        if (g.pendingReal) { vlog(`[Signaling] GRUPO: lista tx ${tx} guardada (recuperacao em andamento)`); return true; }
+        if (tx <= (g.engTx || 0)) {
+            const c = cl(node); g.engTx += 1; giOf(c).attrs["transaction-id"] = String(g.engTx);
+            vlog(`[Signaling] GRUPO: lista tx ${tx} renumerada -> ${g.engTx}`);
+            feed(c); return true;
+        }
+        g.engTx = tx; return false;
     };
     #doProcessIncomingReceipt = async (node, voip, activeCallId) => {
         const { getAllBinaryNodeChildren, encodeBinaryNode } = this.#baileys;

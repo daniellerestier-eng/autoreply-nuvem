@@ -112,7 +112,8 @@ export class AudioFeeder {
         const frame = new Float32Array(chunkSamples);
         const audio = this.#samples;
         let finished = false;
-        if (this.#fd !== null && this.#size >= 4) {
+        if (globalThis.__callMuted) { } // robo silenciado na chamada: manda silencio e a musica fica pausada
+        else if (this.#fd !== null && this.#size >= 4) {
             const buf = Buffer.from(frame.buffer); let got = 0;
             while (got < buf.length) {
                 const n = fs.readSync(this.#fd, buf, got, buf.length - got, this.#pos);

@@ -393,7 +393,8 @@ export class VoipClient extends EventEmitter {
                         const m = /call_generate_ssrc_for_participant: (\d+):\d+@(lid|s\.whatsapp\.net)'s audio/.exec(msg);
                         const self4 = String(this.#sock?.authState?.creds?.me?.lid || "").split(/[:@]/)[0].slice(-4);
                         if (m && m[1] !== self4) { const f = m[2] === "lid" ? "lid" : "pn"; if (g.peerFmt !== f) { g.peerFmt = f; vlog(`[VoipClient] GRUPO: motor usa participantes em formato ${f}`); } }
-                        if (!g.selfAudio) { const sd = /create_and_connect_audio_stream_for_participant (\d+):(\d+)@/.exec(msg), selfDev = String(this.#sock?.authState?.creds?.me?.lid || "").split(/[:@]/)[1] || ""; if (sd && sd[1] === self4 && (!selfDev || sd[2] === selfDev)) { g.selfAudio = true; vlog("[VoipClient] GRUPO: audio do robo criado primeiro -> liberando a lista real"); setTimeout(() => globalThis.__gFeedPending?.("audio do robo criado"), 400); } }
+                        if (!g.selfAudio && /No local audio stream/.test(msg)) { vlog("[VoipClient] GRUPO: audio do robo nao nasceu -> recuperando"); setTimeout(() => globalThis.__gRecover?.(), 300); }
+            if (!g.selfAudio) { const sd = /create_and_connect_audio_stream_for_participant (\d+):(\d+)@/.exec(msg), selfDev = String(this.#sock?.authState?.creds?.me?.lid || "").split(/[:@]/)[1] || ""; if (sd && sd[1] === self4 && (!selfDev || sd[2] === selfDev)) { g.selfAudio = true; vlog("[VoipClient] GRUPO: audio do robo criado primeiro -> liberando a lista real"); setTimeout(() => globalThis.__gFeedPending?.("audio do robo criado"), 400); } }
                         if (/ignore message from an unknown user/.test(msg)) {
                             const cur = globalThis.__feeding, lf = cur || globalThis.__lastGroupFeed;
                             if (cur?.isRetry) { g.peerFmt = cur.prevFmt; vlog(`[VoipClient] GRUPO: reenvio como ${cur.msg.peerJid} tambem ignorado`); }
@@ -541,7 +542,7 @@ export class VoipClient extends EventEmitter {
                 return;
             if (this.#activeCall && this.#activeCall.callId === String(voipChild.attrs["call-id"] ?? voipChild.attrs.call_id ?? "")) return; // robo: oferta repetida da mesma chamada
             globalThis.__gcall.group = isGroupOffer(voipChild); globalThis.__gcall.peerFmt = "lid";
-            { const g = globalThis.__gcall; g.selfAudio = false; g.pendingReal = null; clearTimeout(g.pendingT); g.selfNum = String(this.#sock?.authState?.creds?.me?.lid || "").split(/[:@]/)[0]; g.engTx = Number(voipChild.content?.find?.((c) => c?.tag === "group_info")?.attrs?.["transaction-id"] || 0); }
+            { const g = globalThis.__gcall; g.selfAudio = false; g.pendingReal = null; g.recov = 0; g.lastReal = null; clearTimeout(g.pendingT); g.selfNum = String(this.#sock?.authState?.creds?.me?.lid || "").split(/[:@]/)[0]; g.engTx = Number(voipChild.content?.find?.((c) => c?.tag === "group_info")?.attrs?.["transaction-id"] || 0); }
             globalThis.__onGroupUpgrade = (vc) => this.#groupUpgrade(vc);
             globalThis.__gcallEnd = (id) => this.#gTimeout(id);
             globalThis.__onGroupRoster = (tag, n) => this.#groupRoster(tag, n);
@@ -652,6 +653,14 @@ export class VoipClient extends EventEmitter {
     };
     #handleCallEvent = (eventType, eventData) => {
         vlog(`[VoipClient] ${globalThis.__gcall?.group ? "GRUPO " : ""}WASM Event ${eventType}:`, eventData ? eventData.slice(0, globalThis.__gcall?.group && eventType !== 71 ? 2000 : 100) : "");
+        // robo: alguem silenciou o robo na chamada (o motor marca is_muted no proprio robo) -> a musica fica muda
+        // de verdade; sem isso o tocador seguia mandando som e o robo "se dessilenciava" sozinho para os outros
+        if (eventType === 70 && eventData) {
+            try {
+                const me = String(this.#sock?.authState?.creds?.me?.lid || "").split(/[:@]/)[0], p = (JSON.parse(eventData).participants || []).find((x) => String(x?.jid?.identifier || "") === me);
+                if (p && !!p.is_muted !== !!globalThis.__callMuted) { globalThis.__callMuted = !!p.is_muted; vlog(`[VoipClient] robo ${p.is_muted ? "SILENCIADO na chamada -> musica muda" : "voltou a ter som"}`); globalThis.__onCallMuted?.(!!p.is_muted); }
+            } catch { }
+        }
         if (eventType === 16 && eventData) {
             try {
                 const parsed = JSON.parse(eventData);

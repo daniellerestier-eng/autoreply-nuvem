@@ -172,6 +172,7 @@ export class CallMusic {
     if (!this.st.on) { try { call.reject() } catch {} return }
     const t = this.track()
     this.trace(`ligação de ${peer}: atendendo com ${t ? '"' + t.title + '"' : 'silêncio'}`)
+    globalThis.__callMuted = false; globalThis.__onCallMuted = m => this.trace(m ? 'robô silenciado na chamada (música pausada)' : 'robô com som de novo')
     this.call = call; this.peer = peer; this.st.inCall = Date.now(); this.save()
     for (const ev of ['ringing', 'connected']) try { call.on(ev, x => this.trace(`chamada ${ev}${x != null ? ': ' + String(x?.message || x?.state || x).slice(0, 80) : ''}`)) } catch {}
     call.on('ended', r => { const g = globalThis.__gcall; if (g?.group && g.pending) { g.pending = false; g.hist = [...(g.hist || []), `#${g.cur} terminou`].slice(-20); globalThis.__gsave?.() } this.trace(`ligação com ${peer} terminou (${r || 'fim'})`); if (this.call === call) this.call = null; this.st.inCall = 0; this.save() })

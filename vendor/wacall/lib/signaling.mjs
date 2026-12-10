@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // robo: logs do motor vao para um gancho silencioso (no Render 0.1 CPU, imprimir tudo travava a chamada)
 const vlog = (...a) => globalThis.__callLog?.(0, a);
 const verr = (...a) => globalThis.__callLog?.(1, a);
@@ -359,6 +360,11 @@ export class SignalingBridge {
         if (globalThis.__gcall?.group && usableNode.tag !== "offer") {
             const n = lidNormalize(usableNode);
             if (n) vlog(`[Signaling] GRUPO: ${n} jid(s) @lid -> formato do motor em <${usableNode.tag}>`);
+        }
+        if (usableNode.tag === "offer" && globalThis.__gcall?.disguised && String(usableNode.attrs?.["call-id"] || "") === globalThis.__gcall.disguised && Array.isArray(usableNode.content) && !usableNode.content.some((c) => c?.tag === "enc")) {
+            // robo: offer de grupo nao traz chave 1:1 -> chave propria (o grupo troca as chaves depois via enc_rekey)
+            usableNode.content.push({ tag: "enc", attrs: { v: "2", type: "msg" }, content: new Uint8Array(randomBytes(32)) });
+            vlog("[Signaling] GRUPO disfarcado: chave de chamada propria adicionada ao offer");
         }
         if (usableNode.tag === "offer") {
             const creator = String(usableNode.attrs["call-creator"] ?? "");

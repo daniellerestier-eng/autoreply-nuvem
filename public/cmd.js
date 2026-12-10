@@ -42,7 +42,7 @@ function linesHtml() {
     if (!on) {
       h += `<p class="mut" style="margin:10px 0 6px">No celular desse número: <b>WhatsApp → ⋮ → Aparelhos conectados → Conectar aparelho → Conectar com número de telefone</b>.</p>`
       h += pairCodes[l.id] ? `<div class="code">${esc(pairCodes[l.id])}</div><button class="btn ghost" data-newc="${l.id}">Gerar outro código</button>`
-        : `<div class="row"><input data-ph="${l.id}" inputmode="numeric" placeholder="55 + DDD + número" style="flex:1"><button class="btn" data-pair="${l.id}">Gerar código</button></div>`
+        : `<div class="row"><input data-ph="${l.id}" inputmode="numeric" placeholder="código do país + número (55..., 1...)" style="flex:1"><button class="btn" data-pair="${l.id}">Gerar código</button></div>`
       if (l.qr) h += `<details style="margin-top:8px"><summary class="mut">Ou ler QR Code (computador)</summary><div class="center"><img class="qr" src="${l.qr}"></div></details>`
     }
     h += `<div class="lmenu hide" id="lm_${l.id}"><div class="row" style="margin-top:10px">
@@ -57,7 +57,7 @@ function linesHtml() {
 function wireLines(rerender) {
   document.querySelectorAll('[data-pair]').forEach(b => b.onclick = async () => {
     const id = b.dataset.pair, n = document.querySelector(`[data-ph="${id}"]`).value.replace(/\D/g, '')
-    if (n.length < 12) return toast('Use 55 + DDD + número')
+    if (n.length < 10) return toast('Use código do país + número. Ex: 5524999998888 (Brasil) ou 13055551234 (EUA)')
     toast('Gerando código…')
     try { pairCodes[id] = (await api('/api/pair', { phone: n, line: id })).code; rerender() } catch (e) { toast(e.message) }
   })

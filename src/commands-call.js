@@ -147,9 +147,9 @@ export function addCall(add, c) {
 
   add(['ligar', 'ligarpara', 'telefonar'], cat, 'O robô liga para um número e toca a música escolhida.', '/ligar 5524999998888', async (ctx, a) => {
     const m = cm(), n = (a || '').replace(/\D/g, '') || (ctx.targets?.[0] || '').split('@')[0]
-    if (n.length < 10) throw E('Diga o número com DDD. Ex: */ligar 5524999998888*')
+    if (n.length < 10) throw E('Diga o número com DDD. Ex: */ligar 24999998888* · de fora: */ligar +13055551234*')
     if (!m.client) throw E('Ligue antes o motor com */ligacao on*.')
-    const num = n.length <= 11 ? '55' + n : n, t = m.track()
+    const intl = /^\s*(\+|00)/.test(a || ''), num = intl ? n.replace(/^00/, '') : n.length <= 11 ? '55' + n : n, t = m.track() // +1..., +44...: numero de fora, sem 55
     await m.dial(num); await ctx.reply.text(`📞 Ligando para ${num}${t ? ` e tocando *${t.title}*` : ''}...`)
   }, { admin: true })
 }

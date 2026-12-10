@@ -42,11 +42,11 @@ export function addPix(add, c) {
   })
 
   add(['cobrar', 'enviarpix'], 'Pix', 'Manda uma cobrança Pix direto no WhatsApp do cliente.', '/cobrar 24999999999 50 mensalidade de dezembro', async (ctx, a) => {
-    const mt = String(a || '').match(/^\s*(\+?\d{12,13}|\(?\d{2}\)?\s?9?\s?\d{4}-?\d{4})\s+(.+)$/)
+    const mt = String(a || '').match(/^\s*(\+\d{8,15}|\+?\d{12,13}|\(?\d{2}\)?\s?9?\s?\d{4}-?\d{4})\s+(.+)$/)
     let num = mt ? mt[1].replace(/\D/g, '') : '', rest = mt ? mt[2] : a
     if (!num && ctx.targets?.[0]) num = ctx.targets[0].split('@')[0]
     if (!num) throw E('Use: */cobrar 24999999999 50 descrição*')
-    if (num.length <= 11) num = '55' + num
+    if (num.length <= 11 && !/^\+/.test(mt?.[1] || '')) num = '55' + num // +1..., +44...: numero de fora fica como esta
     const { v, desc } = parse(rest)
     if (!v) throw E('Faltou o valor. Ex: */cobrar 24999999999 50 mensalidade*')
     const to = lineOf(ctx) + num + '@s.whatsapp.net'

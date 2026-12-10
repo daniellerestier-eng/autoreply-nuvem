@@ -89,7 +89,7 @@ export class WhatsApp {
   /** Codigo de 8 letras para conectar SEM QR (WhatsApp > Aparelhos conectados > Conectar com número). */
   async pairingCode(phone) {
     const digits = String(phone).replace(/\D/g, '')
-    if (digits.length < 10) throw new Error('Número inválido. Use DDI + DDD + número, ex: 5511912345678')
+    if (digits.length < 10) throw new Error('Número inválido. Use código do país + número, ex: 5511912345678 (Brasil) ou 13055551234 (EUA)')
     if (this.state === 'open') throw new Error('Já está conectado')
     if (!this.sock) throw new Error('Servidor iniciando, tente em alguns segundos')
     for (let i = 0; i < 20 && this.state !== 'qr'; i++) await sleep(500)

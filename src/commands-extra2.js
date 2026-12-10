@@ -307,7 +307,8 @@ export function addExtra2(add, c) {
     if (!ctx.profilePic) throw E('Funciona só no WhatsApp.')
     let who = ctx.targets?.[0] || ctx.sender || (ctx.phone ? ctx.phone + '@s.whatsapp.net' : '')
     const num = String(ctx.text || '').replace(/^\S+/, '').replace(/\D/g, '')
-    if (!ctx.targets?.[0] && num.length >= 10) who = (num.length <= 11 ? '55' : '') + num + '@s.whatsapp.net'
+    const intl = /^\S+\s+(\+|00)/.test(String(ctx.text || ''))
+    if (!ctx.targets?.[0] && num.length >= 10) who = (intl ? num.replace(/^00/, '') : (num.length <= 11 ? '55' : '') + num) + '@s.whatsapp.net'
     if (!who) throw E('Marque alguém ou mande o número. Ex: */perfil 24999999999*')
     let u; try { u = await ctx.profilePic(who) } catch {}
     if (!u) throw E('Essa pessoa não tem foto de perfil (ou ela é privada).')

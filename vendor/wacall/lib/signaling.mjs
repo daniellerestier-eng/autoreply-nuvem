@@ -474,7 +474,7 @@ export class SignalingBridge {
         const feed = (n) => voip.handleSignalingMessage({ ...msg, payload: Buffer.from(encodeBinaryNode(n)).toString("base64") });
         g.lastReal = cl(node);
         globalThis.__gRecover = () => {
-            if (g.selfAudio || g.pendingReal || !g.lastReal || !g.selfNum || (g.recov || 0) >= 3) return;
+            if (g.selfAudio || g.pendingReal || !g.lastReal || !g.selfNum || (g.recov || 0) >= 4) return;
             const hid = cl(g.lastReal), hgi = giOf(hid); let n = 0;
             for (const u of (Array.isArray(hgi.content) ? hgi.content : [])) if (u?.tag === "user" && String(u.attrs.jid || "").split(/[:@]/)[0] !== g.selfNum && u.attrs.state === "connected") { u.attrs.state = "outgoing"; n++; }
             if (!n) return;

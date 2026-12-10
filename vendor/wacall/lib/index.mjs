@@ -19,7 +19,7 @@ import { randomBytes, createHmac } from "node:crypto";
 import { resolve } from "node:path";
 import { WasmEngine } from "./wasm-engine.mjs";
 import { RelayRtcTransport } from "./relay-transport.mjs";
-import { SignalingBridge } from "./signaling.mjs";
+import { SignalingBridge, isGroupOffer } from "./signaling.mjs";
 import { AudioFeeder } from "./audio-feeder.mjs";
 import { CallState } from "./types.mjs";
 export { CallState } from "./types.mjs";
@@ -386,7 +386,28 @@ export class VoipClient extends EventEmitter {
         this.#engine = new WasmEngine({
             enableLogs: !!process.env.BIG_RAM, // robo: logs do motor so no servidor grande (vao para o diagnostico, nao imprimem)
             callbacks: {
-                onLog: (level, msg) => { if (level === "debug" || /wa_tp_ping|Bind request|Sampled Ping/.test(msg)) return; (level === "error" ? verr : vlog)(`[WASM ${level}] ${msg}`) },
+                onLog: (level, msg) => {
+                    const g = globalThis.__gcall;
+                    if (g?.group) {
+                        // formato em que o motor guardou os participantes (o remetente das mensagens tem que bater)
+                        const m = /call_generate_ssrc_for_participant: (\d+):\d+@(lid|s\.whatsapp\.net)'s audio/.exec(msg);
+                        const self4 = String(this.#sock?.authState?.creds?.me?.lid || "").split(/[:@]/)[0].slice(-4);
+                        if (m && m[1] !== self4) { const f = m[2] === "lid" ? "lid" : "pn"; if (g.peerFmt !== f) { g.peerFmt = f; vlog(`[VoipClient] GRUPO: motor usa participantes em formato ${f}`); } }
+                        if (/ignore message from an unknown user/.test(msg)) {
+                            const lf = globalThis.__lastGroupFeed;
+                            if (lf && !lf.retried && Date.now() - lf.at < 3000) {
+                                lf.retried = true;
+                                const mm = /^(\d+)(:\d+)?@(lid|s\.whatsapp\.net)$/.exec(String(lf.msg.peerJid));
+                                if (mm) {
+                                    const alt = `${mm[1]}${mm[2] || ":0"}@${mm[3] === "lid" ? "s.whatsapp.net" : "lid"}`;
+                                    g.peerFmt = mm[3] === "lid" ? "pn" : "lid";
+                                    setTimeout(() => { try { vlog(`[VoipClient] GRUPO: reenviando <${lf.tag}> como ${alt}`); lf.voip.handleSignalingMessage({ ...lf.msg, peerJid: alt }); } catch (e) { verr("reenvio grupo:", e?.message || e); } }, 0);
+                                }
+                            }
+                        }
+                    }
+                    if (level === "debug" || /wa_tp_ping|Bind request|Sampled Ping/.test(msg)) return; (level === "error" ? verr : vlog)(`[WASM ${level}] ${msg}`)
+                },
                 onSignalingXmpp: (peerJid, callId, xmlPayload) => this.#signaling.sendSignaling(peerJid, callId, xmlPayload),
                 onCallEvent: (eventType, eventData) => this.#handleCallEvent(eventType, eventData),
                 sendDataToRelay: (data, ip, port) => this.#relay.send(data, ip, port),
@@ -465,6 +486,7 @@ export class VoipClient extends EventEmitter {
         const call = new ActiveCall(callId, this.#engine, durationMs);
         call._audioSource = audioSource;
         this.#activeCall = call;
+        if (globalThis.__gcall) globalThis.__gcall.group = false; // robo: ligacao de saida e sempre 1:1
         this.#engine.startCall({
             peerJid: peerLid,
             peerPn: targetPnJid,
@@ -516,11 +538,11 @@ export class VoipClient extends EventEmitter {
             if (!voipChild || voipChild.tag !== "offer")
                 return;
             if (this.#activeCall && this.#activeCall.callId === String(voipChild.attrs["call-id"] ?? voipChild.attrs.call_id ?? "")) return; // robo: oferta repetida da mesma chamada
-            globalThis.__gcall.group = !!(voipChild.attrs["group-jid"] || voipChild.attrs.joinable);
+            globalThis.__gcall.group = isGroupOffer(voipChild); globalThis.__gcall.peerFmt = "lid";
             globalThis.__gcallEnd = (id) => this.#gTimeout(id);
             globalThis.__onGroupRoster = (tag, n) => this.#groupRoster(tag, n);
             if (globalThis.__gcall.group) { try { const prev = globalThis.__gcall.offer; const o = parseGroupOffer(voipChild, this.#sock?.authState?.creds?.me?.lid); if (!o.lid.length && prev?.lid?.length && prev.creator === o.creator) { vlog("[VoipClient] GRUPO: offer sem lista de participantes, usando a anterior"); o.lid = prev.lid; o.pn = prev.pn; o.dev = prev.dev; o.tx = o.tx || prev.tx; } if (!o.lid.length) vlog("[VoipClient] GRUPO offer crua: " + JSON.stringify(voipChild.content?.find?.((c) => c?.tag === "group_info") || null).slice(0, 1500)); globalThis.__gcall.offer = o; } catch (e) { verr("parseGroupOffer", e?.message); } }
-            if (voipChild.attrs["group-jid"] || voipChild.attrs.joinable) vlog(`[VoipClient] offer de GRUPO ${voipChild.attrs["group-jid"] || ""} accept`);
+            vlog(globalThis.__gcall.group ? "[VoipClient] offer de GRUPO" : "[VoipClient] offer 1:1");
             const incomingCallId = String(voipChild.attrs["call-id"] ?? voipChild.attrs.call_id ?? "");
             const senderDeviceJid = String(voipChild.attrs.participant ?? "") ||
                 String(node.attrs.participant ?? "") ||

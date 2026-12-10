@@ -1,6 +1,10 @@
 // robo: logs do motor vao para um gancho silencioso (no Render 0.1 CPU, imprimir tudo travava a chamada)
 const vlog = (...a) => globalThis.__callLog?.(0, a);
 const verr = (...a) => globalThis.__callLog?.(1, a);
+// robo: chamada em GRUPO = tem <group_info> (roster) ou group-jid. "joinable" NAO serve: o WhatsApp manda joinable=1 em ligacao 1:1 tambem.
+export const isGroupOffer = (n) => !!(n?.attrs?.["group-jid"] || (Array.isArray(n?.content) && n.content.some((c) => c?.tag === "group_info")));
+// robo: o motor so entende LID no formato de aparelho ("X:0@lid"). "X@lid" puro ele le como "X@s.whatsapp.net" -> participante errado.
+export const lidNormalize = (nd) => { let n = 0; const fix = (x) => { if (!x || typeof x !== "object") return; for (const k of Object.keys(x.attrs || {})) { const v = String(x.attrs[k]); if (/^\d+@lid$/.test(v)) { x.attrs[k] = v.replace("@lid", ":0@lid"); n++; } } if (Array.isArray(x.content)) x.content.forEach(fix); }; fix(nd); return n; };
 
 /**
  * Signaling bridge.
@@ -287,6 +291,7 @@ export class SignalingBridge {
                 if (globalThis.__gcall?.group) { const dump = (n, d) => Array.isArray(n?.content) ? n.content.map((c) => `${" ".repeat(d)}<${c.tag} ${JSON.stringify(c.attrs || {})}${c.content instanceof Uint8Array ? " " + c.content.length + "b" : ""}>\n` + dump(c, d + 1)).join("") : ""; vlog(`[Signaling] GRUPO ack <${signalingTag}> conteudo:\n${dump(ackNode, 1)}`); }
                 if (signalingTag === "lobby") setTimeout(() => globalThis.__onLobbyAck?.(ackNode), 0);
                 const { encodeBinaryNode } = this.#baileys;
+                if (globalThis.__gcall?.group) { const n = lidNormalize(ackNode); if (n) vlog(`[Signaling] GRUPO: ${n} jid(s) @lid -> formato do motor no ack <${signalingTag}>`); }
                 const ackPayload = Buffer.from(encodeBinaryNode(ackNode)).toString("base64");
                 const tcToken = String(effectivePeerJid).endsWith("@call") ? undefined : await this.ensureTcToken(effectivePeerJid, callbackPeerJid);
                 try {
@@ -342,12 +347,9 @@ export class SignalingBridge {
         if (getBinaryNodeChild(voipChild, "enc")) {
             usableNode = await this.#maybeDecryptEnc(voipChild, senderDeviceJid);
         }
-        if (false && globalThis.__gcall?.group && usableNode.tag !== "offer") {
-            // robo (desligado): em grupo o motor le "X@lid" como "X@s.whatsapp.net" -> forca formato de aparelho "X:0@lid" (igual a normalizacao da offer)
-            let n = 0;
-            const fix = (nd) => { if (!nd || typeof nd !== "object") return; for (const k of Object.keys(nd.attrs || {})) { const v = String(nd.attrs[k]); if (/^\d+@lid$/.test(v)) { nd.attrs[k] = v.replace("@lid", ":0@lid"); n++; } } if (Array.isArray(nd.content)) nd.content.forEach(fix); };
-            fix(usableNode);
-            if (n) vlog(`[Signaling] GRUPO: ${n} jid(s) @lid normalizados em <${usableNode.tag}>`);
+        if (globalThis.__gcall?.group && usableNode.tag !== "offer") {
+            const n = lidNormalize(usableNode);
+            if (n) vlog(`[Signaling] GRUPO: ${n} jid(s) @lid -> formato do motor em <${usableNode.tag}>`);
         }
         if (usableNode.tag === "offer") {
             const creator = String(usableNode.attrs["call-creator"] ?? "");
@@ -380,12 +382,12 @@ export class SignalingBridge {
         let routedPeerJid = usableNode.tag === "offer"
             ? this.#preferDeviceRouteJid(senderDeviceJid, callbackPeerJid, storedPeerJid)
             : this.#preferOrderedRouteJid(mappedRemoteDeviceJid, storedPeerJid, senderDeviceJid, callbackPeerJid);
-        { // robo: depois do 1o group_update o motor guarda os participantes como "N@s.whatsapp.net"; traduz o remetente p/ esse formato
-            const g = globalThis.__gcall, m = String(routedPeerJid).match(/^(\d+)(:\d+)?@lid$/);
-            if (g?.group && g.pnMode === callIdForRouting && usableNode.tag !== "offer" && m && (g.offer?.lid || []).concat(g.offer?.creator || []).some((x) => String(x).startsWith(m[1] + "@") || String(x).startsWith(m[1] + ":"))) {
-                const t = `${m[1]}${m[2] || ":0"}@s.whatsapp.net`; vlog(`[Signaling] GRUPO: remetente ${routedPeerJid} -> ${t} p/ o motor (<${usableNode.tag}>)`); routedPeerJid = t;
+        { // robo: remetente no MESMO formato em que o motor guardou os participantes (lid ou pn, lido dos logs do motor)
+            const g = globalThis.__gcall, m = String(routedPeerJid).match(/^(\d+)(:\d+)?@(lid|s\.whatsapp\.net)$/);
+            if (g?.group && usableNode.tag !== "offer" && m && (g.offer?.lid || []).concat(g.offer?.creator || []).some((x) => String(x).startsWith(m[1] + "@") || String(x).startsWith(m[1] + ":"))) {
+                const want = g.peerFmt === "pn" ? "s.whatsapp.net" : "lid", t = `${m[1]}${m[2] || ":0"}@${want}`;
+                if (t !== routedPeerJid) { vlog(`[Signaling] GRUPO: remetente ${routedPeerJid} -> ${t} (<${usableNode.tag}>)`); routedPeerJid = t; }
             }
-            if (g?.group && usableNode.tag === "group_update" && g.pnMode !== callIdForRouting) { g.pnMode = callIdForRouting; vlog("[Signaling] GRUPO: 1o group_update -> modo pn ligado"); }
         }
         if (callIdForRouting && routedPeerJid) {
             this.#incomingCallPeerById.set(callIdForRouting, routedPeerJid);
@@ -395,7 +397,7 @@ export class SignalingBridge {
             : await this.ensureTcToken(routedPeerJid, callbackPeerJid);
         switch (usableNode.tag) {
             case "offer":
-                if (usableNode.attrs?.joinable && globalThis.__gstrat?.().skipFeed) { vlog("[Signaling] GRUPO: offer NAO enviada ao motor (estrategia direto)"); setTimeout(() => { try { const g = globalThis.__gcall; g.cur = globalThis.__gstrat().k; g.callId = incomingCallId; g.pending = true; globalThis.__gsave?.(); globalThis.__gjoin(this.#voip); } catch (e) { verr("join direto erro:", e?.message || e); } }, 300); break; }
+                if (globalThis.__gcall?.group && isGroupOffer(voipChild) && globalThis.__gstrat?.().skipFeed) { vlog("[Signaling] GRUPO: offer NAO enviada ao motor (estrategia direto)"); setTimeout(() => { try { const g = globalThis.__gcall; g.cur = globalThis.__gstrat().k; g.callId = incomingCallId; g.pending = true; globalThis.__gsave?.(); globalThis.__gjoin(this.#voip); } catch (e) { verr("join direto erro:", e?.message || e); } }, 300); break; }
                 vlog(`[Signaling] Feeding decrypted offer to WASM voip.handleSignalingOffer: peerJid="${routedPeerJid}", platform="${platform}", appVersion="${appVersion}"`);
                 voip.handleSignalingOffer({
                     payload: b64,
@@ -417,16 +419,10 @@ export class SignalingBridge {
                     extraData: tcToken,
                 });
                 break;
-            default:
-                voip.handleSignalingMessage({
-                    payload: b64,
-                    peerPlatform: platform,
-                    peerAppVersion: appVersion,
-                    epochId, timestamp,
-                    isOffline: offline,
-                    peerJid: routedPeerJid,
-                    tcToken,
-                });
+            default: {
+                const msg = { payload: b64, peerPlatform: platform, peerAppVersion: appVersion, epochId, timestamp, isOffline: offline, peerJid: routedPeerJid, tcToken };
+                if (globalThis.__gcall?.group) globalThis.__lastGroupFeed = { msg, tag: usableNode.tag, at: Date.now(), retried: false, voip };
+                voip.handleSignalingMessage(msg);
                 if (callIdForRouting && (usableNode.tag === "terminate" || usableNode.tag === "reject")) {
                     this.#incomingCallPeerById.delete(callIdForRouting);
                     this.#remoteDevicePeerByCallId.delete(callIdForRouting);
@@ -434,6 +430,7 @@ export class SignalingBridge {
                     this.#remoteXmppRoutePeerByCallId.delete(callIdForRouting);
                 }
                 break;
+            }
         }
     };
     #doProcessIncomingReceipt = async (node, voip, activeCallId) => {

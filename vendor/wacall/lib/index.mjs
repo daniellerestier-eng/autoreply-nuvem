@@ -544,6 +544,13 @@ export class VoipClient extends EventEmitter {
             if (!voipChild || voipChild.tag !== "offer")
                 return;
             if (this.#activeCall && this.#activeCall.callId === String(voipChild.attrs["call-id"] ?? voipChild.attrs.call_id ?? "")) return; // robo: oferta repetida da mesma chamada
+            // robo: convite direto p/ chamada de GRUPO -> o motor recebe como 1:1 do criador (caminho que funciona: atende, cria o
+            // audio do robo e, quando chega o group_update, vira grupo pelo #groupUpgrade). GJOIN=1 volta ao joinOngoingCall.
+            if (isGroupOffer(voipChild) && !process.env.GJOIN && Array.isArray(voipChild.content)) {
+                voipChild.content = voipChild.content.filter((c) => c?.tag !== "group_info"); delete voipChild.attrs["group-jid"];
+                globalThis.__gcall.disguised = String(voipChild.attrs["call-id"] || "");
+                vlog(`[VoipClient] GRUPO direto -> entregue ao motor como 1:1 do criador (filhos: ${voipChild.content.map((c) => c?.tag).join(",")})`);
+            } else globalThis.__gcall.disguised = null;
             globalThis.__gcall.group = isGroupOffer(voipChild); globalThis.__gcall.peerFmt = "lid";
             { const g = globalThis.__gcall; g.selfAudio = false; g.pendingReal = null; g.recov = 0; g.lastReal = null; clearTimeout(g.pendingT); g.selfNum = String(this.#sock?.authState?.creds?.me?.lid || "").split(/[:@]/)[0]; g.engTx = Number(voipChild.content?.find?.((c) => c?.tag === "group_info")?.attrs?.["transaction-id"] || 0); }
             globalThis.__onGroupUpgrade = (vc) => this.#groupUpgrade(vc);

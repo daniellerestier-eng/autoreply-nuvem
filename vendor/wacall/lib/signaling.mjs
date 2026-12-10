@@ -257,7 +257,8 @@ export class SignalingBridge {
             }
         }
         // Non-encrypted signaling (accept, transport, terminate, etc.).
-        const routeTo = String(effectivePeerJid).endsWith("@call") ? String(effectivePeerJid) : signalingTag !== "offer" && signalingTag !== "enc_rekey"
+        const dz = globalThis.__gcall?.disguised, dzId = String(voipNode?.attrs?.["call-id"] || "");
+        const routeTo = (dz && dzId === dz && !process.env.GDZPEER) ? dz + "@call" : String(effectivePeerJid).endsWith("@call") ? String(effectivePeerJid) : signalingTag !== "offer" && signalingTag !== "enc_rekey"
             ? this.#toBareJid(effectivePeerJid)
             : this.#toCallDeviceJid(effectivePeerJid);
         await this.#sendCallStanza(routeTo, voipNode, signalingTag, effectivePeerJid, peerJid);

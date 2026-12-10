@@ -18,7 +18,7 @@ import { startHttp } from './server.js'
 import { openKv } from './kv.js'
 import { makeMigrate, importInto } from './migrate.js'
 
-const VERSION = '3.10.23'
+const VERSION = '3.10.24'
 const DATA = path.resolve(process.env.DATA_DIR || './data')
 fs.mkdirSync(DATA, { recursive: true })
 const log = makeLog()
@@ -73,6 +73,8 @@ lines = new Lines({ kv, dir: DATA, db, cfg, log, wire: wa => {
   }
   wa.onVote = (chatKey, info, selected) => engine.handleVote(chatKey, info, selected)
   wa.onCommand = ctx => commands.handle(ctx, !!cfg.data.botEnabled && lines.enabled(wa.lineId))
+  // musica na ligacao: o motor roda no numero escolhido (/ligacao numero) - padrao o principal
+  wa.onOpen = sock => { if (wa.lineId === (cfg.data.callLine || 'main') && commands.callmusic) commands.callmusic.attach(sock).catch(() => {}) }
   wa.transcribe = (buf, mime) => ai.isConfigured() || cfg.data.media?.freeTranscribe !== false ? studio.transcribe(ai, buf, mime) : null
 } })
 const migrate = await makeMigrate({ kv, lines, log })
@@ -85,8 +87,9 @@ commands.pix = new Pix({ cfg, db, log,
 commands.pix.watch()
 // musica na ligacao: o motor so sobe se estiver ligado (/ligacao on), a cada conexao do numero principal
 commands.callmusic = new CallMusic({ db, log, dataDir: DATA })
-commands.sockOf = () => lines.main()?.sock
-wa.onOpen = sock => commands.callmusic.attach(sock).catch(() => {})
+commands.sockOf = () => (lines.get(cfg.data.callLine || 'main') || lines.main())?.sock
+commands.callLine = { get: () => cfg.data.callLine || 'main', set: id => { cfg.data.callLine = id; cfg.s.flush() }, list: () => lines.status() }
+for (const l of lines.map.values()) if (l.state === 'open' && l.sock && l.lineId === (cfg.data.callLine || 'main')) commands.callmusic.attach(l.sock).catch(() => {})
 setTimeout(() => whisperFiles().then(() => log.info('🎙️ Transcrição local pronta (sem limite)')).catch(e => log.warn('modelo de voz: ' + e.message)), 20_000).unref?.()
 
 startHttp({ migrate, port: +(process.env.PORT || 80), getToken: () => token, claim: async () => { if (token) return null; const t = newToken(); await saveToken(t); log.info('Senha criada pelo app'); return t }, wa, lines, cfg, db, engine, commands, studio, log, version: VERSION })

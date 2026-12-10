@@ -10,11 +10,25 @@ export function addCall(add, c) {
   const card = (t, extra = '') => `🎵 *Música da ligação*\n\n💿 *${t.title}*${t.by ? '\n🎤 ' + t.by : ''}${t.secs ? '\n⏱️ ' + mmss(t.secs) : ''}\n📦 ${t.src}${t.url ? '\n🔗 ' + t.url : ''}${extra ? '\n\n' + extra : ''}`
   const statusText = () => {
     const s = cm().status()
-    return `📞 *Música na ligação*\n\n${s.on ? '🟢 LIGADA – atendo as chamadas e toco a música' : '🔴 DESLIGADA'}${s.on && !s.ready ? ' (iniciando o motor...)' : ''}\n${s.inCall ? `🎙️ Em chamada agora com ${s.peer}\n` : ''}🎵 ${s.track ? `*${s.track.title}*${s.track.by ? ' – ' + s.track.by : ''}` : 'nenhuma música escolhida (fica em silêncio)'}\n${s.queue?.length ? `⏭️ Fila: ${s.queue.length} (próxima: *${s.queue[0].title}*)\n` : ''}${volIcon(s.vol)} Volume: ${s.vol}%\n💾 Memória do servidor: ${s.mem} MB${s.crashed ? `\n⚠️ Foi desligada sozinha em ${new Date(s.crashed).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} porque o servidor reiniciou (falta de memória).` : ''}\n\n• /ligacao on · /ligacao off\n• /tocarligacao nome, link ou número (ou responda um áudio)\n• /playlistligacao · /proximaligacao\n• /filaligacao nome – toca depois da atual\n• /volumeligacao 40 · /baixarligacao · /aumentarligacao\n• /desligarchamada · /ligar número`
+    const cl = c.callLine?.list().find(l => l.id === c.callLine.get())
+    return `📞 *Música na ligação*\n${cl?.me ? `☎️ Ligue para: *+${cl.me.id.split('@')[0]}* (${cl.name})\n` : ''}\n${s.on ? '🟢 LIGADA – atendo as chamadas e toco a música' : '🔴 DESLIGADA'}${s.on && !s.ready ? ' (iniciando o motor...)' : ''}\n${s.inCall ? `🎙️ Em chamada agora com ${s.peer}\n` : ''}🎵 ${s.track ? `*${s.track.title}*${s.track.by ? ' – ' + s.track.by : ''}` : 'nenhuma música escolhida (fica em silêncio)'}\n${s.queue?.length ? `⏭️ Fila: ${s.queue.length} (próxima: *${s.queue[0].title}*)\n` : ''}${volIcon(s.vol)} Volume: ${s.vol}%\n💾 Memória do servidor: ${s.mem} MB${s.crashed ? `\n⚠️ Foi desligada sozinha em ${new Date(s.crashed).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} porque o servidor reiniciou (falta de memória).` : ''}\n\n• /ligacao on · /ligacao off\n• /ligacao numero 2 – escolhe qual número atende\n• /tocarligacao nome, link ou número (ou responda um áudio)\n• /playlistligacao · /proximaligacao\n• /filaligacao nome – toca depois da atual\n• /volumeligacao 40 · /baixarligacao · /aumentarligacao\n• /desligarchamada · /ligar número`
   }
 
   add(['ligacao', 'atenderligacao', 'chamada'], cat, 'Liga/desliga o robô atender as ligações de voz e tocar música. Sem nada mostra o status.', '/ligacao on  ·  /ligacao off  ·  /ligacao', async (ctx, a) => {
     const m = cm()
+    // qual numero atende as ligacoes com musica (o motor roda em um so)
+    const nm = a.trim().match(/^(numero|número|linha|num)\s*(.*)$/i)
+    if (nm && c.callLine) {
+      const ls = c.callLine.list(), q = nm[2].trim(), dg = q.replace(/\D/g, '')
+      const pickL = !q ? null : /^(principal|main|1)$/i.test(q) ? ls.find(l => l.id === 'main') : /^\d$/.test(q) ? ls[+q - 1] : ls.find(l => (dg.length >= 6 && String(l.me?.id || '').startsWith(dg.replace(/^0+/, ''))) || l.name.toLowerCase() === q.toLowerCase())
+      const show = ls.map((l, i) => `${i + 1}. ${l.name} ${l.me ? '+' + l.me.id.split('@')[0] : '(não conectado)'}${l.id === c.callLine.get() ? '  ← atende ligação' : ''}`).join('\n')
+      if (!pickL) return ctx.reply.text(`📞 *Número que atende as ligações com música*\n\n${show}\n\nTroque com */ligacao numero 2* (ou o número: */ligacao numero +13653914546*).`)
+      if (!pickL.connected) throw E(`O número "${pickL.name}" não está conectado. Conecte ele no painel primeiro.\n\n${show}`)
+      if (pickL.id === c.callLine.get()) return ctx.reply.text(`✅ *${pickL.name}* (+${pickL.me.id.split('@')[0]}) já é o número que atende as ligações.`)
+      c.callLine.set(pickL.id)
+      await ctx.reply.text(`♻️ Agora quem atende as ligações com música é *${pickL.name}* (+${pickL.me.id.split('@')[0]}).\nReiniciando o motor de chamadas (≈1 min)... Depois é só ligar para esse número.`)
+      if (c.restart) setTimeout(() => c.restart(), 2000); return
+    }
     if (/^(on|ligar|ativar|sim)$/i.test(a.trim())) {
       const h = await live(ctx)('📞 Ligando o motor de chamadas... ⏳ (leva uns segundos)')
       try { await m.enable(c.sockOf?.()) } catch (e) { m.disable(); throw E('Não consegui ligar o motor de chamadas: ' + e.message) }

@@ -393,7 +393,7 @@ export class VoipClient extends EventEmitter {
                         const m = /call_generate_ssrc_for_participant: (\d+):\d+@(lid|s\.whatsapp\.net)'s audio/.exec(msg);
                         const self4 = String(this.#sock?.authState?.creds?.me?.lid || "").split(/[:@]/)[0].slice(-4);
                         if (m && m[1] !== self4) { const f = m[2] === "lid" ? "lid" : "pn"; if (g.peerFmt !== f) { g.peerFmt = f; vlog(`[VoipClient] GRUPO: motor usa participantes em formato ${f}`); } }
-                        if (!g.selfAudio && !g.pendingReal && /so that relay election can take this peer into account/.test(msg)) { vlog("[VoipClient] GRUPO: relay sendo eleito -> esconder os outros antes da midia ligar"); globalThis.__gRecover?.(); }
+                        if (process.env.GHIDE && !g.selfAudio && !g.pendingReal && /so that relay election can take this peer into account/.test(msg)) { vlog("[VoipClient] GRUPO: relay sendo eleito -> esconder os outros antes da midia ligar"); globalThis.__gRecover?.(); }
                         if (!g.selfAudio && /No local audio stream/.test(msg)) { vlog("[VoipClient] GRUPO: audio do robo nao nasceu -> recuperando"); setTimeout(() => globalThis.__gRecover?.(), 300); }
             if (!g.selfAudio) { const sd = /create_and_connect_audio_stream_for_participant (\d+):(\d+)@/.exec(msg), selfDev = String(this.#sock?.authState?.creds?.me?.lid || "").split(/[:@]/)[1] || ""; if (sd && sd[1] === self4 && (!selfDev || sd[2] === selfDev)) { g.selfAudio = true; vlog("[VoipClient] GRUPO: audio do robo criado primeiro -> liberando a lista real"); setTimeout(() => globalThis.__gFeedPending?.("audio do robo criado"), 400); } }
                         if (/ignore message from an unknown user/.test(msg)) {

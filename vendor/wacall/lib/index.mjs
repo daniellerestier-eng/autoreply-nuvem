@@ -355,6 +355,8 @@ export class VoipClient extends EventEmitter {
         this.#handleAudioCaptureStart();
         return true;
     };
+    /** robo: onde a musica da chamada esta (fila): bytes tocados/total do PCM */
+    audioProgress = () => this.#feeder?.progress?.() ?? null;
     /** Attach to an existing Baileys socket instead of creating a new one. */
     attach = async (sock) => {
         this.#baileys ||= await loadBaileys();
@@ -726,6 +728,8 @@ export class VoipClient extends EventEmitter {
             vlog("[VoipClient] Audio playback completed. Auto hanging up call...");
             this.#activeCall?.end();
         }, this.#config.loop !== false);
+        // robo: a fila trocou a musica -> se o tocador reiniciar, continua na nova
+        this.#feeder.onSwap = (src) => { if (this.#activeCall) this.#activeCall._audioSource = src; this.#config.defaultAudioSource = src; };
         this.#feeder.start();
     };
     #handleAudioCaptureStop = () => {

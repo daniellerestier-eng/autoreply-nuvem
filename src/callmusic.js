@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process'
 const YTDLP_URL = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux' + (process.arch === 'arm64' ? '_aarch64' : '')
 const run = (exe, args, ms = 120_000, okCodes = [0]) => new Promise((ok, no) => {
   const p = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'] }); let out = '', err = ''
+  try { os.setPriority(p.pid, 10) } catch {} // baixar/converter com prioridade baixa: a chamada em andamento nao engasga
   const t = setTimeout(() => { p.kill('SIGKILL'); no(new Error('demorou demais')) }, ms)
   p.stdout.on('data', d => { out += d }); p.stderr.on('data', d => { err += d; if (err.length > 8000) err = err.slice(-4000) })
   p.on('error', e => { clearTimeout(t); no(e) })
@@ -32,6 +33,13 @@ export class CallMusic {
     if (s.resume) s.on = false
     s.pending = 0; s.inCall = 0; s.list ||= []; if (s.trace?.some(x => x.includes('[WASM log]'))) s.trace = []; this.save()
     globalThis.__callVolume = this.gainOf(this.volume())
+    // fila: o tocador pergunta qual e a proxima quando a musica acaba (dentro do quadro de 20 ms: so olha o disco)
+    globalThis.__callQueuePeek = () => { for (const q of this.queue()) { const f = this.file(q.t); if (fs.existsSync(f)) return f } return null }
+    globalThis.__callQueueTake = f => {
+      const s = this.st, q = this.queue(), i = q.findIndex(x => this.file(x.t) === f); if (i < 0) return
+      const it = q[i]; s.queue = q.slice(i + 1).map(({ t, ...x }) => x); s.cur = it.t.id
+      setImmediate(() => { this.save(); this.trace(`fila: tocando "${it.t.title}"`, true); if (it.jid && this.sock) this.sock.sendMessage(it.jid, { text: `▶️ *Agora tocando na ligação:* ${it.t.title}${it.t.by ? ' – ' + it.t.by : ''}${s.queue.length ? `\n⏭️ Ainda na fila: ${s.queue.length}` : ''}` }).catch(() => {}) })
+    }
     this.note = null
     this.prepared = new Promise(r => setTimeout(r, 2000)).then(() => this.prepare()).catch(e => this.log.warn('📞 preparar playlist: ' + e.message))
   }
@@ -55,9 +63,29 @@ export class CallMusic {
   volume() { const v = Number(this.st.vol); return Number.isFinite(v) ? v : 100 }
   gainOf(v) { return Math.min(2.25, (Math.max(0, v) / 100) ** 2) }
   setVolume(v) { v = Math.max(0, Math.min(150, Math.round(v))); this.st.vol = v; this.save(); globalThis.__callVolume = this.gainOf(v); this.trace(`volume ${v}%`, true); return v }
-  /** a musica atual da playlist */
-  add(t) { const s = this.st; s.list = s.list.filter(x => x.id !== t.id && !(t.ref && x.ref === t.ref)); s.list.push(t); while (s.list.length > 10) { const x = s.list.shift(); try { fs.unlinkSync(this.file(x)) } catch {} } s.cur = t.id; this.save(); return t }
-  remove(i) { const s = this.st, [x] = s.list.splice(i, 1); if (!x) return null; for (const f of fs.readdirSync(this.dir)) if (f.startsWith(x.id + '.')) try { fs.unlinkSync(path.join(this.dir, f)) } catch {} if (s.cur === x.id) s.cur = s.list.at(-1)?.id; this.save(); return x }
+  /** guarda na playlist e vira a atual (keep: so guarda, para a fila). Mesmo link ja baixado: reaproveita o que ja esta (pode estar tocando). */
+  add(t, keep) {
+    const s = this.st, dup = t.ref ? s.list.filter(x => x.id !== t.id && x.ref === t.ref) : [], old = dup.find(x => fs.existsSync(this.file(x)))
+    if (old) { this.rmFiles(t.id); t = old }
+    else {
+      const gone = new Set(dup.map(x => x.id)); s.list = s.list.filter(x => x.id !== t.id && !gone.has(x.id)); s.list.push(t)
+      if (gone.has(s.cur)) s.cur = t.id; s.queue = (s.queue || []).map(q => gone.has(q.id) ? { ...q, id: t.id } : q)
+    }
+    // cheia (10): sai a mais antiga que nao esta tocando nem na fila (com o .wav E o .f32)
+    const hold = new Set([t.id, s.cur, ...(s.queue || []).map(q => q.id)])
+    while (s.list.length > 10) { const i = s.list.findIndex(x => !hold.has(x.id)); if (i < 0) break; this.rmFiles(s.list.splice(i, 1)[0].id) }
+    if (!keep) s.cur = t.id
+    this.save(); return t
+  }
+  rmFiles(id) { for (const f of fs.readdirSync(this.dir)) if (f.startsWith(id + '.')) try { fs.unlinkSync(path.join(this.dir, f)) } catch {} }
+  remove(i) { const s = this.st, [x] = s.list.splice(i, 1); if (!x) return null; this.rmFiles(x.id); s.queue = (s.queue || []).filter(q => q.id !== x.id); if (s.cur === x.id) s.cur = s.list.at(-1)?.id; this.save(); return x }
+  // ------------------------------------------------------------------ fila (/filaligacao): toca quando a atual terminar
+  queue() { const s = this.st; return (s.queue ||= []).map(q => ({ ...q, t: s.list.find(x => x.id === q.id) })).filter(q => q.t) }
+  enqueue(t, jid) { const s = this.st; t = this.add(t, true); s.queue = [...this.queue().map(({ t, ...q }) => q), { id: t.id, jid: jid || '' }]; this.save(); return { t, pos: s.queue.length } }
+  unqueue(i) { const s = this.st, q = this.queue(), [x] = q.splice(i, 1); s.queue = q.map(({ t, ...y }) => y); this.save(); return x?.t || null }
+  clearQueue() { const n = this.queue().length; this.st.queue = []; this.save(); return n }
+  /** segundos que faltam da musica tocando agora na chamada (null fora de chamada) */
+  left() { const p = this.call && this.client?.audioProgress?.(); return p?.size ? Math.max(0, Math.round((p.size - p.pos) / (4 * p.rate * p.ch))) : null }
   async fetchRef(t) {
     if (t.ref.startsWith('dz:')) { const d = await (await fetch('https://api.deezer.com/track/' + t.ref.slice(3), { signal: AbortSignal.timeout(15000) })).json(); const mp3 = path.join(this.dir, t.id + '.mp3'); fs.writeFileSync(mp3, Buffer.from(await (await fetch(d.preview)).arrayBuffer())); await this.toWav(mp3, t.id); fs.unlinkSync(mp3); return }
     await this.download(t.ref, t.id)
@@ -156,7 +184,7 @@ export class CallMusic {
   // ------------------------------------------------------------------ musicas
   track() { const s = this.st, t = s.list.find(x => x.id === s.cur); return t && fs.existsSync(this.file(t)) ? { ...t, file: this.file(t) } : null }
   /** escolhe a musica da playlist: troca na hora se houver chamada em andamento */
-  use(t) { if (this.st.list.some(x => x.id === t.id)) { this.st.cur = t.id; this.save() } else this.add(t); const f = this.file(t); if (this.client && fs.existsSync(f)) return this.client.setAudio(f); return false }
+  use(t) { const s = this.st; t = s.list.find(x => x.id === t.id) || this.add(t); s.cur = t.id; s.queue = (s.queue || []).filter(q => q.id !== t.id); this.save(); const f = this.file(t); if (this.client && fs.existsSync(f)) return this.client.setAudio(f); return false }
   async ytdlp() {
     const exe = path.join(this.dir, 'yt-dlp')
     if (fs.existsSync(exe) && fs.statSync(exe).size > 1e6) return exe
@@ -215,6 +243,6 @@ export class CallMusic {
   }
   status() {
     const s = this.st, t = this.track()
-    return { on: !!s.on, ready: !!this.client, inCall: !!this.call, peer: this.peer, track: t, vol: this.volume(), list: s.list.map(x => ({ ...x, ok: fs.existsSync(this.file(x)) })), crashed: s.crashed, trace: s.trace || [], mem: Math.round(process.memoryUsage().rss / 1e6) }
+    return { on: !!s.on, ready: !!this.client, inCall: !!this.call, peer: this.peer, track: t, vol: this.volume(), queue: this.queue().map(q => q.t), list: s.list.map(x => ({ ...x, ok: fs.existsSync(this.file(x)) })), crashed: s.crashed, trace: s.trace || [], mem: Math.round(process.memoryUsage().rss / 1e6) }
   }
 }

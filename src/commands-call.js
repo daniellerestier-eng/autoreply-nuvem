@@ -10,7 +10,7 @@ export function addCall(add, c) {
   const card = (t, extra = '') => `🎵 *Música da ligação*\n\n💿 *${t.title}*${t.by ? '\n🎤 ' + t.by : ''}${t.secs ? '\n⏱️ ' + mmss(t.secs) : ''}\n📦 ${t.src}${t.url ? '\n🔗 ' + t.url : ''}${extra ? '\n\n' + extra : ''}`
   const statusText = () => {
     const s = cm().status()
-    return `📞 *Música na ligação*\n\n${s.on ? '🟢 LIGADA – atendo as chamadas e toco a música' : '🔴 DESLIGADA'}${s.on && !s.ready ? ' (iniciando o motor...)' : ''}\n${s.inCall ? `🎙️ Em chamada agora com ${s.peer}\n` : ''}🎵 ${s.track ? `*${s.track.title}*${s.track.by ? ' – ' + s.track.by : ''}` : 'nenhuma música escolhida (fica em silêncio)'}\n${volIcon(s.vol)} Volume: ${s.vol}%\n💾 Memória do servidor: ${s.mem} MB${s.crashed ? `\n⚠️ Foi desligada sozinha em ${new Date(s.crashed).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} porque o servidor reiniciou (falta de memória).` : ''}\n\n• /ligacao on · /ligacao off\n• /tocarligacao nome, link ou número (ou responda um áudio)\n• /playlistligacao · /proximaligacao\n• /volumeligacao 40 · /baixarligacao · /aumentarligacao\n• /desligarchamada · /ligar número`
+    return `📞 *Música na ligação*\n\n${s.on ? '🟢 LIGADA – atendo as chamadas e toco a música' : '🔴 DESLIGADA'}${s.on && !s.ready ? ' (iniciando o motor...)' : ''}\n${s.inCall ? `🎙️ Em chamada agora com ${s.peer}\n` : ''}🎵 ${s.track ? `*${s.track.title}*${s.track.by ? ' – ' + s.track.by : ''}` : 'nenhuma música escolhida (fica em silêncio)'}\n${s.queue?.length ? `⏭️ Fila: ${s.queue.length} (próxima: *${s.queue[0].title}*)\n` : ''}${volIcon(s.vol)} Volume: ${s.vol}%\n💾 Memória do servidor: ${s.mem} MB${s.crashed ? `\n⚠️ Foi desligada sozinha em ${new Date(s.crashed).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} porque o servidor reiniciou (falta de memória).` : ''}\n\n• /ligacao on · /ligacao off\n• /tocarligacao nome, link ou número (ou responda um áudio)\n• /playlistligacao · /proximaligacao\n• /filaligacao nome – toca depois da atual\n• /volumeligacao 40 · /baixarligacao · /aumentarligacao\n• /desligarchamada · /ligar número`
   }
 
   add(['ligacao', 'atenderligacao', 'chamada'], cat, 'Liga/desliga o robô atender as ligações de voz e tocar música. Sem nada mostra o status.', '/ligacao on  ·  /ligacao off  ·  /ligacao', async (ctx, a) => {
@@ -28,10 +28,11 @@ export function addCall(add, c) {
   const norm = x => (x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim()
   const lista = () => { const s = cm().status(); return s.list.length ? s.list.map((t, i) => `${t.id === cm().st.cur ? '▶️' : `${i + 1}.`} ${t.title}${t.by ? ' – ' + t.by : ''}${t.secs ? ` (${mmss(t.secs)})` : ''}${t.ok ? '' : ' ⏳'}`).join('\n') : '_(vazia)_' }
   /** acha na playlist por numero ou por pedaco do nome */
-  const pick = a => { const l = cm().st.list; if (/^\d{1,2}$/.test(a.trim())) return l[+a - 1]; const q = norm(a); return q.length > 2 ? l.find(t => norm(t.title + ' ' + t.by).includes(q)) : null }
+  const pick = a => { const l = cm().st.list; if (/^\d{1,2}$/.test(a.trim())) return l[+a - 1]; const q = norm(a); if (q.length <= 2) return null; const w = q.split(/\s+/), h = t => norm(t.title + ' ' + t.by); return l.find(t => h(t).includes(q)) || l.find(t => w.every(x => h(t).includes(x))) }
+  const fila = () => { const q = cm().queue(); return q.length ? q.map((x, i) => `${i + 1}. ${x.t.title}${x.t.by ? ' – ' + x.t.by : ''}${x.t.secs ? ` (${mmss(x.t.secs)})` : ''}`).join('\n') : '_(vazia)_' }
   const tocar = async (ctx, t, h) => {
     const m = cm(), swapped = m.use(t)
-    const msg = card(t, `${swapped ? '🔄 *Trocada ao vivo na chamada!*' : m.st.on ? '✅ Vai tocar na próxima ligação.' : '✅ Escolhida. Ative com */ligacao on*.'}${t.note ? '\n_(YouTube/SoundCloud bloquearam o servidor; usei a prévia)_' : ''}\n\n🎶 *Playlist* (troque com /tocarligacao número):\n${lista()}`)
+    const msg = card(t, `${swapped ? '🔄 *Trocada ao vivo na chamada!*' : m.st.on ? '✅ Vai tocar na próxima ligação.' : '✅ Escolhida. Ative com */ligacao on*.'}${t.note ? '\n_(YouTube/SoundCloud bloquearam o servidor; usei a prévia)_' : ''}\n\n🎶 *Playlist* (troque com /tocarligacao número):\n${lista()}${m.queue().length ? `\n\n⏭️ *Fila* (toca quando a atual acabar):\n${fila()}` : ''}`)
     return h ? h.update(msg) : ctx.reply.text(msg)
   }
 
@@ -60,13 +61,41 @@ export function addCall(add, c) {
   }, { admin: true, heavy: true })
 
   add(['playlistligacao', 'listaligacao', 'musicasligacao'], cat, 'Mostra as músicas guardadas para a ligação (até 10).', '/playlistligacao', async ctx => {
-    const t = cm().track(); await ctx.reply.text(`🎶 *Playlist da ligação*\n\n${lista()}\n\n${t ? `▶️ Tocando: *${t.title}*\n` : ''}• /tocarligacao número – troca (ao vivo se estiver em chamada)\n• /proximaligacao – pula para a próxima\n• /tirarligacao número – remove`)
+    const t = cm().track(); await ctx.reply.text(`🎶 *Playlist da ligação*\n\n${lista()}\n\n${t ? `▶️ Tocando: *${t.title}*\n` : ''}• /tocarligacao número – troca (ao vivo se estiver em chamada)\n• /proximaligacao – pula para a próxima\n• /filaligacao nome – toca depois da atual\n• /tirarligacao número – remove`)
   }, { admin: true })
 
-  add(['proximaligacao', 'pularligacao', 'nextligacao'], cat, 'Pula para a próxima música da playlist (troca ao vivo na chamada).', '/proximaligacao', async ctx => {
+  add(['proximaligacao', 'pularligacao', 'nextligacao'], cat, 'Pula para a próxima música: a 1ª da fila (/filaligacao) ou, sem fila, a próxima da playlist. Troca ao vivo na chamada.', '/proximaligacao', async ctx => {
     const m = cm(), l = m.status().list.filter(t => t.ok); if (!l.length) throw E('A playlist está vazia. Use */tocarligacao nome da música*.')
+    const q = m.queue().find(y => l.some(t => t.id === y.t.id)); if (q) return tocar(ctx, q.t)
     const i = l.findIndex(t => t.id === m.st.cur); return tocar(ctx, l[(i + 1) % l.length])
   }, { admin: true })
+
+  // fila: escolhe a PROXIMA pelo nome; ela entra sozinha quando a atual acabar (o tocador emenda sem cortar nem buraco)
+  add(['filaligacao', 'proximaligacaoaovivo', 'depoisligacao', 'emseguidaligacao', 'enfileirarligacao', 'filamusica'], cat, 'Escolhe a PRÓXIMA música pelo nome: ela começa sozinha quando a atual terminar (sem cortar). Sem nada mostra a fila.', '/filaligacao Evidências  ·  /filaligacao 3  ·  /filaligacao  ·  /filaligacao limpar', async (ctx, a) => {
+    const m = cm(), x = [ctx.media, ctx.quoted].find(v => v && ['audio', 'video', 'document'].includes(v.kind)), now = m.track()
+    a = (a || '').trim()
+    const help = '• /filaligacao nome – entra na fila\n• /filaligacao tirar 2 · /filaligacao limpar\n• /proximaligacao – pula já para a próxima da fila'
+    if (!a && !x) { const l = m.left(); return ctx.reply.text(`⏭️ *Fila da ligação*\n\n${now ? `▶️ Agora: *${now.title}*${l != null ? ` (faltam ${mmss(l) || '0:00'})` : ''}\n\n` : ''}${fila()}\n\n${help}`) }
+    if (/^(limpar|apagar|cancelar|zerar|esvaziar)$/i.test(a)) { const n = m.clearQueue(); return ctx.reply.text(n ? `🧹 Fila limpa (${n} música${n > 1 ? 's' : ''}).` : 'A fila já estava vazia.') }
+    const rm = a.match(/^(?:tirar|tira|remover|remove|apagar)\s+(\d{1,2})$/i)
+    if (rm) { const t = m.unqueue(+rm[1] - 1); if (!t) throw E(`Não tem a ${rm[1]}ª na fila.\n\n⏭️ *Fila:*\n${fila()}`); return ctx.reply.text(`🗑️ *${t.title}* saiu da fila.\n\n⏭️ *Fila:*\n${fila()}`) }
+    if (m.queue().length >= 10) throw E('A fila já tem 10 músicas. Use */filaligacao limpar* ou espere tocar.')
+    const pronto = async (t, h) => {
+      const now = m.track(); if (!now) return tocar(ctx, t, h) // nada tocando: ela ja vira a atual (a busca pode ter demorado: confere de novo)
+      const r = m.enqueue(t, ctx.chat || ctx.jid || ctx.from), l = m.left(), before = m.queue().slice(0, r.pos - 1).reduce((n, y) => n + (y.t.secs || 0), 0)
+      const when = m.call && l != null ? `▶️ Começa quando *${now.title}* terminar – em ≈ ${mmss(l + before) || '0:00'}${r.pos > 1 ? ` (depois de ${r.pos - 1} da fila)` : ''}` : `✅ Na ligação, toca depois de *${now.title}*${r.pos > 1 ? ` e de mais ${r.pos - 1} da fila` : ''}.`
+      const msg = card(r.t, `${when}${t.note ? '\n_(YouTube/SoundCloud bloquearam o servidor; usei a prévia)_' : ''}\n\n⏭️ *Fila:*\n${fila()}\n\n${help}`).replace('🎵 *Música da ligação*', `⏭️ *Próxima da ligação* (posição ${r.pos})`)
+      return h ? h.update(msg) : ctx.reply.text(msg)
+    }
+    let t = a && !x && pick(a)
+    if (t) { if (!m.status().list.find(y => y.id === t.id)?.ok) throw E('⏳ Essa ainda está sendo baixada, espere um pouco.'); return pronto(t) }
+    if (/^\d{1,2}$/.test(a) && !x) throw E(`Não tem a música ${a} na playlist.\n\n🎶 *Playlist:*\n${lista()}`)
+    if (m.heavy) throw E(`📞 A memória do servidor não aguenta baixar agora. Ponha na fila uma que já está na playlist:\n\n${lista()}\n\nUse */filaligacao número*.`)
+    const h = await live(ctx)('⏭️ Buscando a próxima música... ⏳')
+    if (x && !a) { await h.update('🎚️ Preparando o seu áudio...'); t = await m.fromBuffer(await x.download(), extOf(x), x.fileName || 'Áudio enviado') }
+    else t = await m.find(a, s => h.update(`⏭️ *${a.slice(0, 60)}*\n\n${s}`).catch(() => {}))
+    return pronto(t, h)
+  }, { admin: true, heavy: true })
 
   add(['tirarligacao', 'removerligacao'], cat, 'Remove uma música da playlist da ligação.', '/tirarligacao 2', async (ctx, a) => {
     const m = cm(), t = pick(a || ''); if (!t) throw E(`Diga o número da música.\n\n${lista()}`)

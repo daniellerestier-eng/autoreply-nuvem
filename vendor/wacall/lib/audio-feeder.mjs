@@ -13,6 +13,22 @@ const verr = (...a) => globalThis.__callLog?.(1, a);
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
+// robo: converte para o PCM que o tocador le do disco (uma vez; quem pedir de novo espera a mesma conversao)
+const preparing = new Map();
+export const preparePcm = (src, rate = 16000, ch = 1) => {
+    const pcm = `${src}.${rate}x${ch}.f32`;
+    try { if (fs.statSync(pcm).size > 0) return Promise.resolve(pcm); } catch { }
+    if (preparing.has(pcm)) return preparing.get(pcm);
+    const p = new Promise(ok => {
+        const proc = spawn("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", src, "-f", "f32le", "-ac", String(ch), "-ar", String(rate), pcm + ".tmp"]);
+        try { os.setPriority(proc.pid, 10); } catch { }
+        proc.on("close", code => { if (code === 0) try { fs.renameSync(pcm + ".tmp", pcm); } catch { } ok(fs.existsSync(pcm) ? pcm : null); });
+        proc.on("error", () => ok(null));
+    }).finally(() => preparing.delete(pcm));
+    preparing.set(pcm, p);
+    return p;
+};
 export class AudioFeeder {
     sampleRate;
     channels;
@@ -72,6 +88,24 @@ export class AudioFeeder {
     #size = 0;
     #pos = 0;
     #gain = null;
+    #ahead = false;
+    onSwap = null;
+    /** robo: onde a musica esta (fila da ligacao): bytes do PCM tocados/total */
+    progress = () => this.#fd !== null ? { pos: this.#pos, size: this.#size, rate: this.sampleRate, ch: this.channels, source: this.source } : null;
+    // robo: fila da ligacao (/filaligacao): no fim da musica emenda a proxima sem buraco (o resto do quadro ja sai dela)
+    #next = () => {
+        const nx = globalThis.__callQueuePeek?.(this.source);
+        if (!nx) return false;
+        const pcm = `${nx}.${this.sampleRate}x${this.channels}.f32`;
+        let fd = null, size = 0;
+        try { fd = fs.openSync(pcm, "r"); size = fs.fstatSync(fd).size; if (size < 4) throw 0; }
+        catch { if (fd !== null) try { fs.closeSync(fd); } catch { } preparePcm(nx, this.sampleRate, this.channels); return false; }
+        try { fs.closeSync(this.#fd); } catch { }
+        this.#fd = fd; this.#size = size; this.#pos = 0; this.source = nx; this.#ahead = false;
+        vlog(`[AudioFeeder] fila: emendando a proxima musica ${nx}`);
+        try { globalThis.__callQueueTake?.(nx); this.onSwap?.(nx); } catch (e) { verr("[AudioFeeder] fila:", e?.message || e); }
+        return true;
+    };
     // robo: volume da musica da ligacao (/volumeligacao), ao vivo a cada quadro de 20 ms. Rampa dentro do quadro (sem
     // estalo ao mudar) e limitador suave acima de 0.8 (volume > 100% satura macio em vez de rachar).
     #applyGain = (frame) => {
@@ -113,12 +147,18 @@ export class AudioFeeder {
         const audio = this.#samples;
         let finished = false;
         if (this.#fd !== null && this.#size >= 4) {
-            const buf = Buffer.from(frame.buffer); let got = 0;
+            const buf = Buffer.from(frame.buffer); let got = 0, empty = 0;
             while (got < buf.length) {
                 const n = fs.readSync(this.#fd, buf, got, buf.length - got, this.#pos);
                 got += n; this.#pos += n;
-                if (this.#pos >= this.#size - 3 || n === 0) { if (this.loop) this.#pos = 0; else { finished = true; break; } }
+                if (this.#pos >= this.#size - 3 || n === 0) {
+                    if (n === 0 && ++empty > 3) break;
+                    if (this.#next()) continue;
+                    if (this.loop) { this.#pos = 0; this.#ahead = false; } else { finished = true; break; }
+                }
             }
+            // 10 s antes do fim: deixa o PCM da proxima da fila pronto (a troca acontece sem esperar conversao)
+            if (!this.#ahead && this.#size - this.#pos < 40 * this.sampleRate * this.channels) { this.#ahead = true; const nx = globalThis.__callQueuePeek?.(this.source); if (nx) preparePcm(nx, this.sampleRate, this.channels); }
         }
         else if (audio && audio.length > 0) {
             for (let i = 0; i < chunkSamples; i++) {

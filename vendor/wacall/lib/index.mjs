@@ -80,7 +80,7 @@ globalThis.__gcall = globalThis.__gcall || (() => {
 })();
 globalThis.__gsave = gsave;
 globalThis.__gjoin = (engine) => { const st = globalThis.__gstrat(); doJoin(engine, st); };
-globalThis.__gstrat = () => { const g = globalThis.__gcall; const k = g.ok != null ? g.ok : g.i % GSTRAT.length; return { k, ...GSTRAT[k] }; };
+globalThis.__gstrat = () => ({ k: 0, ...GSTRAT[0] }); // robo: travado na #0 (lobby -> entrar com VIDEO), a que comprovadamente entra na chamada
 gsave();
 function parseGroupOffer(voipChild, selfLid) {
     const gi = (voipChild.content || []).find((c) => c?.tag === "group_info");
@@ -659,7 +659,7 @@ export class VoipClient extends EventEmitter {
             const g = globalThis.__gcall;
             if (g.ok === g.cur) g.ok = null;
             g.i = (g.cur ?? g.i) + 1; g.pending = false; g.hist = [...(g.hist || []), `#${g.cur} falhou`].slice(-20); gsave();
-            vlog(`[VoipClient] GRUPO estrategia #${g.cur} falhou, proxima chamada usa #${g.i % 4}`);
+            vlog(`[VoipClient] GRUPO estrategia #${g.cur} falhou (mantida a #0)`);
         }
         else if (eventType === 156 && eventData) {
             try {

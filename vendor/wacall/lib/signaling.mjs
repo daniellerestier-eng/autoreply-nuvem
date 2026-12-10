@@ -421,8 +421,9 @@ export class SignalingBridge {
                 break;
             default: {
                 const msg = { payload: b64, peerPlatform: platform, peerAppVersion: appVersion, epochId, timestamp, isOffline: offline, peerJid: routedPeerJid, tcToken };
-                if (globalThis.__gcall?.group) globalThis.__lastGroupFeed = { msg, tag: usableNode.tag, at: Date.now(), retried: false, voip };
-                voip.handleSignalingMessage(msg);
+                const ent = globalThis.__gcall?.group ? { msg, tag: usableNode.tag, at: Date.now(), retried: false, voip } : null;
+                if (ent) { globalThis.__lastGroupFeed = ent; globalThis.__feeding = ent; }
+                try { voip.handleSignalingMessage(msg); } finally { if (ent) globalThis.__feeding = null; }
                 if (callIdForRouting && (usableNode.tag === "terminate" || usableNode.tag === "reject")) {
                     this.#incomingCallPeerById.delete(callIdForRouting);
                     this.#remoteDevicePeerByCallId.delete(callIdForRouting);

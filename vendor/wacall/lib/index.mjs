@@ -394,14 +394,15 @@ export class VoipClient extends EventEmitter {
                         const self4 = String(this.#sock?.authState?.creds?.me?.lid || "").split(/[:@]/)[0].slice(-4);
                         if (m && m[1] !== self4) { const f = m[2] === "lid" ? "lid" : "pn"; if (g.peerFmt !== f) { g.peerFmt = f; vlog(`[VoipClient] GRUPO: motor usa participantes em formato ${f}`); } }
                         if (/ignore message from an unknown user/.test(msg)) {
-                            const lf = globalThis.__lastGroupFeed;
-                            if (lf && !lf.retried && Date.now() - lf.at < 3000) {
+                            const cur = globalThis.__feeding, lf = cur || globalThis.__lastGroupFeed;
+                            if (cur?.isRetry) { g.peerFmt = cur.prevFmt; vlog(`[VoipClient] GRUPO: reenvio como ${cur.msg.peerJid} tambem ignorado`); }
+                            else if (lf && !lf.retried && Date.now() - lf.at < 3000) {
                                 lf.retried = true;
                                 const mm = /^(\d+)(:\d+)?@(lid|s\.whatsapp\.net)$/.exec(String(lf.msg.peerJid));
                                 if (mm) {
-                                    const alt = `${mm[1]}${mm[2] || ":0"}@${mm[3] === "lid" ? "s.whatsapp.net" : "lid"}`;
+                                    const alt = `${mm[1]}${mm[2] || ":0"}@${mm[3] === "lid" ? "s.whatsapp.net" : "lid"}`, prevFmt = g.peerFmt;
                                     g.peerFmt = mm[3] === "lid" ? "pn" : "lid";
-                                    setTimeout(() => { try { vlog(`[VoipClient] GRUPO: reenviando <${lf.tag}> como ${alt}`); lf.voip.handleSignalingMessage({ ...lf.msg, peerJid: alt }); } catch (e) { verr("reenvio grupo:", e?.message || e); } }, 0);
+                                    setTimeout(() => { const r = { ...lf, retried: true, isRetry: true, prevFmt, msg: { ...lf.msg, peerJid: alt } }; try { vlog(`[VoipClient] GRUPO: reenviando <${lf.tag}> como ${alt}`); globalThis.__feeding = r; lf.voip.handleSignalingMessage(r.msg); } catch (e) { verr("reenvio grupo:", e?.message || e); } finally { globalThis.__feeding = null; } }, 0);
                                 }
                             }
                         }

@@ -324,6 +324,7 @@ export class SignalingBridge {
         if (!voipChild)
             return;
         const incomingCallId = String(voipChild.attrs["call-id"] ?? voipChild.attrs.call_id ?? "");
+        if (!globalThis.__gcall?.group && voipChild.tag === "group_update") { try { globalThis.__onGroupUpgrade?.(voipChild); } catch (e) { verr("[Signaling] 1:1->grupo:", e?.message || e); } }
         if (globalThis.__gcall?.group && voipChild.tag !== "offer") { const dump = (n, d) => Array.isArray(n?.content) ? n.content.map((c) => `${" ".repeat(d)}<${c.tag} ${JSON.stringify(c.attrs || {})}${c.content instanceof Uint8Array ? " " + c.content.length + "b" : ""}>\n` + dump(c, d + 1)).join("") : ""; vlog(`[Signaling] GRUPO entrada <${voipChild.tag}> node=${JSON.stringify(node.attrs)} attrs=${JSON.stringify(voipChild.attrs)}\n${dump(voipChild, 1)}`); try { globalThis.__onGroupIn?.(voipChild.tag, voipChild); } catch { } try { globalThis.__onGroupRoster?.(voipChild.tag, voipChild, node); } catch (e) { verr("roster", e?.message); } if (voipChild.tag === "terminate" && globalThis.__gcall.joining === incomingCallId) { vlog("[Signaling] GRUPO: terminate NAO repassado ao motor durante a entrada"); return; } }
         if (voipChild.tag === "offer") {
             vlog(`[Signaling] Inbound <offer> attrs:`, JSON.stringify(voipChild.attrs));
@@ -444,7 +445,7 @@ export class SignalingBridge {
                 const msg = { payload: b64, peerPlatform: platform, peerAppVersion: appVersion, epochId, timestamp, isOffline: offline, peerJid: routedPeerJid, tcToken };
                 const ent = globalThis.__gcall?.group ? { msg, tag: usableNode.tag, at: Date.now(), retried: false, voip } : null;
                 if (ent) { globalThis.__lastGroupFeed = ent; globalThis.__feeding = ent; }
-                try { voip.handleSignalingMessage(msg); } finally { if (ent) globalThis.__feeding = null; }
+                try { if (!(ent && usableNode.tag === "group_update" && this.#groupOrderTrick(usableNode, msg, voip, encodeBinaryNode))) voip.handleSignalingMessage(msg); } finally { if (ent) globalThis.__feeding = null; }
                 if (callIdForRouting && (usableNode.tag === "terminate" || usableNode.tag === "reject")) {
                     this.#incomingCallPeerById.delete(callIdForRouting);
                     this.#remoteDevicePeerByCallId.delete(callIdForRouting);
@@ -454,6 +455,37 @@ export class SignalingBridge {
                 break;
             }
         }
+    };
+    // robo: o motor deixa o proprio robo no FIM da lista de participantes da chamada em grupo e, quando a midia sobe,
+    // liga o audio dos outros ANTES do nosso -> "No local audio stream" -> aborta (robo mudo, todos veem "reconectando").
+    // Truque: enquanto o audio do robo nao existe, o motor recebe a lista com os outros como "chamando" (outgoing) e
+    // transaction-id 1 a menos; ele pula os outros, cria o audio do robo e, logo depois, recebe a lista real (tx real).
+    #groupOrderTrick = (node, msg, voip, encodeBinaryNode) => {
+        const g = globalThis.__gcall;
+        const gi = Array.isArray(node.content) ? node.content.find((c) => c?.tag === "group_info") : null, tx = Number(gi?.attrs?.["transaction-id"]);
+        if (!gi || !Number.isFinite(tx)) return false;
+        const asIs = (why) => { if (why) vlog(`[Signaling] GRUPO: truque da ordem nao aplicado (${why})`); if (g.pendingReal && g.pendingReal.tx <= tx) { g.pendingReal = null; clearTimeout(g.pendingT); } g.engTx = Math.max(g.engTx || 0, tx); return false; };
+        if (g.selfAudio || !g.selfNum) return asIs("");
+        if (!(tx - 1 > (g.engTx || 0))) return asIs(`tx ${tx} colado no ${g.engTx}`);
+        const cl = (n) => (n && typeof n === "object" && !(n instanceof Uint8Array)) ? { tag: n.tag, attrs: { ...(n.attrs || {}) }, content: Array.isArray(n.content) ? n.content.map(cl) : n.content } : n;
+        const clone = cl(node), cgi = clone.content.find((c) => c?.tag === "group_info");
+        let n = 0;
+        for (const u of (Array.isArray(cgi.content) ? cgi.content : [])) if (u?.tag === "user" && String(u.attrs.jid || "").split(/[:@]/)[0] !== g.selfNum && u.attrs.state === "connected") { u.attrs.state = "outgoing"; n++; }
+        if (!n) return asIs("ninguem conectado ainda");
+        cgi.attrs["transaction-id"] = String(tx - 1);
+        vlog(`[Signaling] GRUPO: truque da ordem: ${n} participante(s) como "chamando" (tx ${tx - 1}) p/ o motor criar o audio do robo primeiro; lista real (tx ${tx}) em seguida`);
+        voip.handleSignalingMessage({ ...msg, payload: Buffer.from(encodeBinaryNode(clone)).toString("base64") });
+        g.engTx = tx - 1;
+        clearTimeout(g.pendingT);
+        g.pendingReal = { msg, voip, tx };
+        globalThis.__gFeedPending = (why) => {
+            const p = g.pendingReal; if (!p) return;
+            g.pendingReal = null; clearTimeout(g.pendingT);
+            vlog(`[Signaling] GRUPO: entregando a lista real (tx ${p.tx}) ao motor (${why})`);
+            try { p.voip.handleSignalingMessage(p.msg); g.engTx = Math.max(g.engTx || 0, p.tx); } catch (e) { verr("[Signaling] lista real:", e?.message || e); }
+        };
+        g.pendingT = setTimeout(() => globalThis.__gFeedPending?.("5s sem o audio do robo"), 5000);
+        return true;
     };
     #doProcessIncomingReceipt = async (node, voip, activeCallId) => {
         const { getAllBinaryNodeChildren, encodeBinaryNode } = this.#baileys;

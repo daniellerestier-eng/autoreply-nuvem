@@ -342,7 +342,7 @@ export class WasmEngine {
             wasmBinary: wasmBuffer,
             wasmMemory: memory,
             locateFile: () => this.#config.wasmPath,
-            pthreadPoolSizeOverride: Math.max(1, Number(process.env.CALL_POOL || 8)), // original: 20 threads (~20 MB cada)
+            pthreadPoolSizeOverride: Math.max(1, Number(process.env.CALL_POOL || 20)), // robo: 20 = original do WhatsApp Web. Com 8, chamada de VIDEO esgotava as threads ("thread pool is exhausted") -> audio sem RTCP e motor derrubado
             print: () => { },
             printErr: (text) => verr(`[WASM stderr] ${text}`),
             onRuntimeInitialized: () => { },

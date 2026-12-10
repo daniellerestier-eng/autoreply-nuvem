@@ -393,6 +393,7 @@ export class VoipClient extends EventEmitter {
                         const m = /call_generate_ssrc_for_participant: (\d+):\d+@(lid|s\.whatsapp\.net)'s audio/.exec(msg);
                         const self4 = String(this.#sock?.authState?.creds?.me?.lid || "").split(/[:@]/)[0].slice(-4);
                         if (m && m[1] !== self4) { const f = m[2] === "lid" ? "lid" : "pn"; if (g.peerFmt !== f) { g.peerFmt = f; vlog(`[VoipClient] GRUPO: motor usa participantes em formato ${f}`); } }
+                        if (!g.selfAudio) { const sd = /create_and_connect_audio_stream_for_participant (\d+):(\d+)@/.exec(msg), selfDev = String(this.#sock?.authState?.creds?.me?.lid || "").split(/[:@]/)[1] || ""; if (sd && sd[1] === self4 && (!selfDev || sd[2] === selfDev)) { g.selfAudio = true; vlog("[VoipClient] GRUPO: audio do robo criado primeiro -> liberando a lista real"); setTimeout(() => globalThis.__gFeedPending?.("audio do robo criado"), 400); } }
                         if (/ignore message from an unknown user/.test(msg)) {
                             const cur = globalThis.__feeding, lf = cur || globalThis.__lastGroupFeed;
                             if (cur?.isRetry) { g.peerFmt = cur.prevFmt; vlog(`[VoipClient] GRUPO: reenvio como ${cur.msg.peerJid} tambem ignorado`); }
@@ -540,6 +541,8 @@ export class VoipClient extends EventEmitter {
                 return;
             if (this.#activeCall && this.#activeCall.callId === String(voipChild.attrs["call-id"] ?? voipChild.attrs.call_id ?? "")) return; // robo: oferta repetida da mesma chamada
             globalThis.__gcall.group = isGroupOffer(voipChild); globalThis.__gcall.peerFmt = "lid";
+            { const g = globalThis.__gcall; g.selfAudio = false; g.pendingReal = null; clearTimeout(g.pendingT); g.selfNum = String(this.#sock?.authState?.creds?.me?.lid || "").split(/[:@]/)[0]; g.engTx = Number(voipChild.content?.find?.((c) => c?.tag === "group_info")?.attrs?.["transaction-id"] || 0); }
+            globalThis.__onGroupUpgrade = (vc) => this.#groupUpgrade(vc);
             globalThis.__gcallEnd = (id) => this.#gTimeout(id);
             globalThis.__onGroupRoster = (tag, n) => this.#groupRoster(tag, n);
             if (globalThis.__gcall.group) { try { const prev = globalThis.__gcall.offer; const o = parseGroupOffer(voipChild, this.#sock?.authState?.creds?.me?.lid); if (!o.lid.length && prev?.lid?.length && prev.creator === o.creator) { vlog("[VoipClient] GRUPO: offer sem lista de participantes, usando a anterior"); o.lid = prev.lid; o.pn = prev.pn; o.dev = prev.dev; o.tx = o.tx || prev.tx; } if (!o.lid.length) vlog("[VoipClient] GRUPO offer crua: " + JSON.stringify(voipChild.content?.find?.((c) => c?.tag === "group_info") || null).slice(0, 1500)); globalThis.__gcall.offer = o; } catch (e) { verr("parseGroupOffer", e?.message); } }
@@ -587,6 +590,19 @@ export class VoipClient extends EventEmitter {
         catch (err) {
             verr("[VoipClient] Error inspecting incoming call:", err);
         }
+    };
+    // robo: alguem entrou numa chamada 1:1 em andamento (ex.: amigo ligou pro robo e voce entrou) -> o servidor manda
+    // <group_update> na mesma chamada. Passa a tratar como GRUPO (remetente real de cada msg, roster, "so o robo -> desliga").
+    // O audio do robo ja existe (veio do 1:1, robo primeiro na lista), entao nada de truque da ordem aqui.
+    #groupUpgrade = (vc) => {
+        const c = this.#activeCall, id = String(vc?.attrs?.["call-id"] || "");
+        if (!c || c.callId !== id) return false;
+        const g = globalThis.__gcall;
+        let o; try { o = parseGroupOffer(vc, this.#sock?.authState?.creds?.me?.lid); } catch (e) { verr("[VoipClient] 1:1->grupo:", e?.message || e); return false; }
+        if (!o.creator && c.peerJid) o.creator = String(c.peerJid);
+        g.offer = o; g.group = true; g.callId = id; g.peerFmt = g.peerFmt || "lid"; g.selfAudio = true; g.pendingReal = null; g.engTx = o.tx || 0; g.joining = null;
+        vlog(`[VoipClient] 1:1 virou GRUPO (alguem entrou): ${o.lid.join(", ") || "?"} -> modo grupo (robo ja tem audio)`);
+        return true;
     };
     // robo: acompanha quem esta conectado (group_update do servidor). Se so sobrar o robo -> desliga.
     #groupRoster = (tag, n) => {

@@ -469,6 +469,14 @@ export class SignalingBridge {
         const g = globalThis.__gcall;
         const gi = Array.isArray(node.content) ? node.content.find((c) => c?.tag === "group_info") : null, tx = Number(gi?.attrs?.["transaction-id"]);
         if (!gi || !Number.isFinite(tx)) return false;
+        // robo: poe o proprio robo (e seus devices) no INICIO da lista: o motor cria o audio na ordem da lista
+        let moved = false;
+        if (g.selfNum && Array.isArray(gi.content) && !process.env.GNOORDER) {
+            const blocks = []; for (const c of gi.content) { if (c?.tag === "user" || !blocks.length) blocks.push([c]); else blocks[blocks.length - 1].push(c); }
+            const si = blocks.findIndex((b) => b[0]?.tag === "user" && String(b[0].attrs?.jid || "").split(/[:@]/)[0] === g.selfNum);
+            const fi = blocks.findIndex((b) => b[0]?.tag === "user");
+            if (si > fi && fi >= 0) { const [sb] = blocks.splice(si, 1); blocks.splice(fi, 0, sb); gi.content = blocks.flat(); moved = true; vlog(`[Signaling] GRUPO: robo movido p/ o inicio da lista (tx ${tx})`); }
+        }
         const cl = (n) => (n && typeof n === "object" && !(n instanceof Uint8Array)) ? { tag: n.tag, attrs: { ...(n.attrs || {}) }, content: Array.isArray(n.content) ? n.content.map(cl) : n.content } : n;
         const giOf = (n) => n.content.find((c) => c?.tag === "group_info");
         const feed = (n) => voip.handleSignalingMessage({ ...msg, payload: Buffer.from(encodeBinaryNode(n)).toString("base64") });
@@ -496,7 +504,7 @@ export class SignalingBridge {
             vlog(`[Signaling] GRUPO: lista tx ${tx} renumerada -> ${g.engTx}`);
             feed(c); return true;
         }
-        g.engTx = tx; return false;
+        g.engTx = tx; if (moved) { feed(node); return true; } return false;
     };
     #doProcessIncomingReceipt = async (node, voip, activeCallId) => {
         const { getAllBinaryNodeChildren, encodeBinaryNode } = this.#baileys;

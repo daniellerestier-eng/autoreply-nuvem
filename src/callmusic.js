@@ -84,6 +84,16 @@ export class CallMusic {
         try { this.prevRing ??= fs.readFileSync(this.ringFile(), 'utf8').split('\n').slice(-1500) } catch {}
         // mensagens do motor (silenciadas no vendor): so as importantes vao para o diario, sem imprimir nada
         try { this.gprev ??= fs.readFileSync(this.ringFile().replace('callring', 'gring'), 'utf8').split('\n') } catch {}
+        try { this.crash ??= fs.readFileSync(this.ringFile().replace('callring', 'callcrash'), 'utf8').split('\n') } catch {}
+        // motor (WASM) travou: depois disso toda chamada falha ate reiniciar -> guarda o log do travamento e reinicia sozinho
+        globalThis.__callDead = (why) => {
+          if (globalThis.__callEngineDead) return
+          globalThis.__callEngineDead = true
+          try { fs.writeFileSync(this.ringFile().replace('callring', 'callcrash'), [`motivo: ${why}`, ...(this.ring || []).slice(-600)].join('\n')) } catch {}
+          this.log?.warn?.('📞 motor de chamadas travou (' + String(why).slice(0, 80) + ') - reiniciando sozinho em 5s')
+          this.trace('motor travou: ' + String(why).slice(0, 120), true)
+          setTimeout(() => this.onDead?.(), 5000).unref?.()
+        }
         const spam = new Map(), SPAM = /Can not find rtp callback with SSRC: (0x[0-9A-Fa-f]+), pt: (\d+)|(splitter rtc?p cb error)|srtp_rtp_cb unknown ssrc (?:0X)?(0x[0-9A-Fa-f]+)/
         globalThis.__callLog = (err, a) => {
           if (/audio_capture_driver_ is null/.test(String(a[0]))) return
@@ -99,6 +109,7 @@ export class CallMusic {
             }, 1500); this.ringTimer.unref?.()
           }
           this.ringDirty = 1
+          if (/Aborted\(|memory access out of bounds|RuntimeError: unreachable/.test(t)) setTimeout(() => globalThis.__callDead?.(t.slice(0, 200)), 0)
           const line = new Date().toISOString().slice(11, 19) + (err ? ' ERR ' : ' ') + t.slice(0, /GRUPO/.test(t) ? 2500 : 500)
           const r = (this.ring ||= []); r.push(line); if (r.length > 4000) r.splice(0, 500)
           // log so da chamada de GRUPO: da offer ate a proxima offer (nao e apagado pela 1:1)
@@ -187,7 +198,7 @@ export class CallMusic {
   /** diagnostico: log completo do motor + teste de rede (WebRTC/UDP) */
   async debug() {
     if (this.prevRing === undefined) this.prevRing = null
-    const out = { ring: (this.ring || []).slice(-2500), prev: this.prevRing, gring: this.gring || null, gprev: this.gprev || null, gcall: globalThis.__gcall || null, trace: this.st.trace || [], mem: Math.round(process.memoryUsage().rss / 1e6) }
+    const out = { ring: (this.ring || []).slice(-2500), prev: this.prevRing, gring: this.gring || null, gprev: this.gprev || null, crash: this.crash || null, gcall: globalThis.__gcall || null, trace: this.st.trace || [], mem: Math.round(process.memoryUsage().rss / 1e6) }
     try {
       const w = (await import('@roamhq/wrtc')).default
       const pc = new w.RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] })

@@ -83,6 +83,8 @@ export class AudioFeeder {
         const now = Date.now();
         if (this.#nextEmitAtMs === 0)
             this.#nextEmitAtMs = now;
+        // robo: se o processo engasgou, NAO despeja dezenas de quadros de uma vez no motor (estoura o buffer dele); pula o atraso
+        if (now - this.#nextEmitAtMs > 200) { this.droppedCatchup = (this.droppedCatchup || 0) + Math.round((now - this.#nextEmitAtMs) / chunkIntervalMs); this.#nextEmitAtMs = now; }
         const delayMs = Math.max(0, this.#nextEmitAtMs - now);
         this.#emitTimer = setTimeout(() => {
             this.#emitTimer = null;

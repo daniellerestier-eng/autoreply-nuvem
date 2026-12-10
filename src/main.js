@@ -18,7 +18,7 @@ import { startHttp } from './server.js'
 import { openKv } from './kv.js'
 import { makeMigrate, importInto } from './migrate.js'
 
-const VERSION = '3.10.12'
+const VERSION = '3.10.13'
 const DATA = path.resolve(process.env.DATA_DIR || './data')
 fs.mkdirSync(DATA, { recursive: true })
 const log = makeLog()
@@ -97,6 +97,7 @@ if (PUBLIC) setInterval(() => fetch(PUBLIC + '/health').catch(() => {}), 10 * 60
 
 const bye = (code = 0) => { try { const st = db.d.callMusic; if (st) { st.pending = 0; st.inCall = 0 } db.s.flush(); cfg.s.flush() } catch {} setTimeout(() => process.exit(code), 1500) }
 commands.restart = () => bye(1) // reinicio rapido (ex.: liberar a memoria do motor de chamadas)
+commands.callmusic.onDead = () => { if (process.uptime() > 90) { log.warn('📞 reiniciando para recarregar o motor de chamadas'); bye(1) } }
 process.on('SIGTERM', () => bye()); process.on('SIGINT', () => bye())
-process.on('unhandledRejection', e => log.error('erro: ' + (e?.message || e)))
+process.on('unhandledRejection', e => { log.error('erro: ' + (e?.message || e)); if (/Aborted\(|memory access out of bounds|RuntimeError: unreachable/.test(String(e?.message || e))) globalThis.__callDead?.(String(e?.message || e)) })
 log.info(`AutoReply Nuvem v${VERSION} iniciado. Dados em ${DATA}`)

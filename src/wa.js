@@ -20,6 +20,7 @@ export class WhatsApp {
     this.qr = null; this.qrRaw = null; this.me = null; this.lastError = ''
     this.botSent = new Map() // ids enviados pelo robo (para diferenciar do dono digitando)
     this.onMessage = async () => {}
+    this.unread = new Map()
     this.onVote = async () => {}
     this.onCommand = async () => false
     this.retries = 0
@@ -201,7 +202,9 @@ export class WhatsApp {
         } catch (e) { this.log.warn('Áudio não baixado: ' + e.message) }
       }
     }
-    this.sock.readMessages([msg.key]).catch(() => {})
+    // NAO marca como lida aqui: o robo roda na conta do dono (aparelho conectado); marcar tudo como lida
+    // fazia o celular nao notificar as conversas normais. So marca quando o robo responder (send/sendPoll).
+    this.unread.set(realJid, msg.key); if (this.unread.size > 500) this.unread.delete(this.unread.keys().next().value)
     await this.onMessage({ chatKey, jid, name: msg.pushName || '', phone: realJid.endsWith('@s.whatsapp.net') ? phone : '', text: finalText, media: mediaInfo?.kind || null, id: msg.key.id, isGroup: group, line: this.lineId })
   }
 
@@ -335,9 +338,12 @@ export class WhatsApp {
     }
   }
 
+  /** marca como lida so a mensagem que o robo esta respondendo (as outras conversas continuam notificando no celular) */
+  markReplied(jid) { const k = this.unread.get(jid); if (k) { this.unread.delete(jid); this.sock.readMessages([k]).catch(() => {}) } }
   async send(chatKey, text) {
     if (this.state !== 'open') { this.log.warn('WhatsApp offline - mensagem não enviada'); return false }
     const jid = this.jid(chatKey)
+    this.markReplied(jid)
     await this.typing(jid, text)
     const r = await this.sock.sendMessage(jid, { text })
     if (r?.key?.id) this.remember(r.key.id)
@@ -354,6 +360,7 @@ export class WhatsApp {
     if (this.state !== 'open') return false
     try {
       const jid = this.jid(chatKey)
+      this.markReplied(jid)
       await this.typing(jid, title)
       const values = [...new Set(options.map(o => o.slice(0, 100)))]
       const r = await this.sock.sendMessage(jid, { poll: { name: title.slice(0, 255), values, selectableCount: multi ? 0 : 1 } })

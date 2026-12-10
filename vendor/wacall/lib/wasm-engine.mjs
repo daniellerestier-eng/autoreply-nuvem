@@ -562,6 +562,7 @@ export class WasmEngine {
         this.#instance.updateIceRtt?.(rttMs, relayIp, relayPort);
     };
     sendAudioData = (data, ptr) => {
+        if (globalThis.__callEngineDead) return; // robo: motor travado -> nao insiste (evita milhares de erros)
         this.#ensureInitialized();
         if (!data || data.length === 0 || !ptr)
             return;
@@ -579,6 +580,7 @@ export class WasmEngine {
         }
         catch (err) {
             vlog("[WasmEngine] Error sending audio frame to WASM:", err);
+            if (/memory access out of bounds|Aborted|unreachable/i.test(String(err?.message || err))) globalThis.__callDead?.("audio: " + (err?.message || err));
         }
     };
     malloc = (size) => {

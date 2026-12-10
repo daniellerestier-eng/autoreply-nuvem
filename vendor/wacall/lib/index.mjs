@@ -64,7 +64,7 @@ const isCallReceiptNode = (node) => {
 export 
 // robo: estrategias p/ chamada em GRUPO (rotaciona ate achar uma que conecta; estado salvo em disco)
 const GSTRAT = [
-    { join: true, lobby: true, skipFeed: true, cam: true, after: 700, name: "lobby -> entrar com VIDEO (motor)" },
+    { join: true, lobby: true, skipFeed: true, cam: false, after: 700, name: "lobby -> entrar SO AUDIO (video esgotava as threads e travava o servidor)" },
     { join: true, lobby: true, skipFeed: true, cam: true, injectVideo: true, after: 1500, name: "lobby -> 1.5s -> VIDEO" },
     { join: true, lobby: true, skipFeed: true, injectVideo: true, after: 700, name: "lobby -> entrar + <video> injetado" },
     { join: true, lobby: true, skipFeed: true, cam: true, waitIn: 5000, name: "lobby -> espera -> VIDEO" },
@@ -103,7 +103,7 @@ function doJoin(engine, st) {
     const g = globalThis.__gcall, o = { ...g.offer, video: !!(st.cam && g.offer?.video), joinAndAccept: !st.lobby && st.joinAndAccept !== false };
     if (st.lobby) {
         let done = false;
-        const entrar = (why) => { if (done) return; done = true; globalThis.__onLobbyAck = null; globalThis.__onGroupIn = null; if (st.noAccept) { vlog(`[VoipClient] GRUPO so lobby, sem entrar (${why})`); return; } try { globalThis.__gcall.injectVideo = !!st.injectVideo; engine.acceptCall(true, !!st.cam); vlog(`[VoipClient] GRUPO clicou ENTRAR cam=${!!st.cam} inject=${!!st.injectVideo} (${why})`); } catch (e) { verr("GRUPO entrar erro:", e?.message || e); } };
+        const entrar = (why) => { if (done) return; done = true; globalThis.__onLobbyAck = null; globalThis.__onGroupIn = null; if (st.noAccept) { vlog(`[VoipClient] GRUPO so lobby, sem entrar (${why})`); return; } try { globalThis.__gcall.injectVideo = !!st.injectVideo; vlog(`[VoipClient] GRUPO vai clicar ENTRAR cam=${!!st.cam}`); engine.acceptCall(true, !!st.cam); vlog(`[VoipClient] GRUPO clicou ENTRAR cam=${!!st.cam} inject=${!!st.injectVideo} (${why})`); } catch (e) { verr("GRUPO entrar erro:", e?.message || e); } };
         globalThis.__onLobbyAck = (ack) => {
             vlog("[VoipClient] GRUPO lobby confirmado");
             if (st.waitIn) { globalThis.__onGroupIn = (tag) => { if (tag !== "terminate") setTimeout(() => entrar("chegou <" + tag + ">"), 400); }; setTimeout(() => entrar("espera " + st.waitIn + "ms"), st.waitIn); }

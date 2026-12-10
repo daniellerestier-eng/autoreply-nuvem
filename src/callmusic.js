@@ -102,6 +102,7 @@ export class CallMusic {
   /** liga o motor no socket atual (chamado ao ligar e a cada reconexao) */
   async attach(sock) {
     this.sock = sock || this.sock
+    globalThis.__onGroupDirect = o => { const to = o?.creator, id = o?.callId; if (!to || !this.sock || this.gdNotified === id) return; this.gdNotified = id; this.trace('chamada de grupo direta: avisei ' + to.split('@')[0]); this.sock.sendMessage(to, { text: '🎵 Para eu tocar música na chamada em *grupo*:\n1️⃣ Me ligue *direto* (só você e eu)\n2️⃣ Quando a música começar, toque em *Adicionar pessoas* e chame os outros.\n\nEntrar direto numa chamada de grupo ainda não funciona.' }).catch(e => this.trace('aviso grupo falhou: ' + (e?.message || e))) }
     await this.prepared
     if (this.note && this.sock) { const n = this.note; this.note = null; this.sock.sendMessage(n.jid, { text: n.text }).catch(() => {}) }
     if (!this.st.on || !this.sock) return

@@ -79,7 +79,9 @@ globalThis.__gcall = globalThis.__gcall || (() => {
     return g;
 })();
 globalThis.__gsave = gsave;
-globalThis.__gjoin = (engine) => { const st = globalThis.__gstrat(); doJoin(engine, st); };
+// robo: entrar direto numa chamada de GRUPO nao funciona com este motor (fica "reconectando" e enche a memoria).
+// Em vez disso avisa quem ligou: ligar 1:1 pro robo e depois adicionar as pessoas (esse caminho funciona). GJOIN=1 tenta entrar.
+globalThis.__gjoin = (engine) => { if (!process.env.GJOIN) { vlog("[VoipClient] GRUPO direto: nao entra, avisa quem ligou"); globalThis.__gcall.pending = false; gsave(); try { globalThis.__onGroupDirect?.(globalThis.__gcall.offer); } catch { } return; } const st = globalThis.__gstrat(); doJoin(engine, st); };
 globalThis.__gstrat = () => ({ k: 0, ...GSTRAT[0] }); // robo: travado na #0 (lobby -> entrar com VIDEO), a que comprovadamente entra na chamada
 gsave();
 function parseGroupOffer(voipChild, selfLid) {

@@ -71,6 +71,19 @@ export class AudioFeeder {
     #fd = null;
     #size = 0;
     #pos = 0;
+    #gain = null;
+    // robo: volume da musica da ligacao (/volumeligacao), ao vivo a cada quadro de 20 ms. Rampa dentro do quadro (sem
+    // estalo ao mudar) e limitador suave acima de 0.8 (volume > 100% satura macio em vez de rachar).
+    #applyGain = (frame) => {
+        const want = Number.isFinite(globalThis.__callVolume) ? Math.max(0, Math.min(2.25, globalThis.__callVolume)) : 1, g0 = this.#gain ?? want;
+        this.#gain = want;
+        if (want === 1 && g0 === 1) return;
+        const n = frame.length, dg = (want - g0) / n;
+        for (let i = 0; i < n; i++) {
+            const v = frame[i] * (g0 + dg * i), av = v < 0 ? -v : v;
+            frame[i] = av <= 0.8 ? v : (v < 0 ? -1 : 1) * (0.8 + 0.2 * Math.tanh((av - 0.8) / 0.2));
+        }
+    };
     #startClock = (chunkSamples, chunkIntervalMs) => {
         if (this.#emitTimer || !this.#active)
             return;
@@ -131,6 +144,7 @@ export class AudioFeeder {
         }
         this.chunksEmitted += 1;
         this.bytesProduced += frame.byteLength;
+        this.#applyGain(frame);
         this.onChunk(frame);
         if (finished && !this.#finishedEmitted) {
             this.#finishedEmitted = true;

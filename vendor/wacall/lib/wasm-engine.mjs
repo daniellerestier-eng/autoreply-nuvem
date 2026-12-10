@@ -18,6 +18,7 @@ import * as path from "node:path";
 import { randomFillSync } from "node:crypto";
 import { Worker } from "node:worker_threads";
 import { fileURLToPath } from "node:url";
+const __cbSeen = new Map(); // robo: contagem de callbacks sem dono
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const CALL_WASM_AB_PROPS_JSON = process.env.CALL_WASM_AB_PROPS_JSON ?? "";
@@ -209,7 +210,11 @@ export class WasmEngine {
     static notifyGlobalCallbackListeners = (callbackName, data) => {
         const set = _a.#globalCallbackListeners.get(`callback:${callbackName}`);
         if (!set) {
-            vlog(`[cb sem handler] ${callbackName} ${JSON.stringify(data)?.slice(0, 300)}`); // robo: diagnostico de chamada em grupo
+            // robo: diagnostico (1a vez de cada callback sem dono). Quadro de video chega ~30x/s: so conta (antes enchia o
+            // diario e gastava CPU com JSON a cada quadro)
+            const k = String(callbackName), n = (__cbSeen.get(k) || 0) + 1; __cbSeen.set(k, n);
+            if (n === 1) vlog(`[cb sem handler] ${k} ${JSON.stringify(data)?.slice(0, 300)}`);
+            else if (n % 3000 === 0) vlog(`[cb sem handler] ${k} x${n}`);
             return;
         }
         for (const handler of set) {

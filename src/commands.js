@@ -88,6 +88,7 @@ export class Commands {
     if (!active && !this.isAdmin(ctx)) return false // robo desligado: so administradores
     if (!this.allowed(ctx, cmd)) return true
     if (cmd.ai && !this.quota(ctx)) return true
+    ctx.cmdName = hit ? norm(hit[1]) : cmd.names[0]
     this.log.info(`⚡ /${cmd.names[0]} de ${ctx.name || ctx.chatKey}`)
     this.db.bumpDaily('commands')
     ctx.react('⏳')

@@ -125,7 +125,9 @@ export function addExtra4(add, c) {
   // ---------------------------------------------------------------- audio e video
   const media = async (ctx, kinds, how) => { const x = await c.need(ctx, kinds, how); return { ...x, ext: x.kind === 'video' || x.kind === 'gif' ? 'mp4' : /mpeg|mp3/.test(x.mime || '') ? 'mp3' : 'ogg' } }
   const voice = (buf, ext, af, extra = []) => ffmpeg([{ buf, ext }], [...extra, '-i', '{in0}', '-vn', ...(af ? ['-af', af] : []), '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '64k', '{out}'], 'ogg', 120_000)
-  add(['volume', 'aumentar', 'alto'], 'Efeitos de áudio', 'Aumenta (ou diminui) o volume de um áudio. Padrão: 2x.', '/volume 3', async (ctx, a) => {
+  add(['volume', 'aumentar', 'alto'], 'Efeitos de áudio', 'Aumenta (ou diminui) o volume de um áudio. Padrão: 2x. Sem responder áudio (admin): volume da música da ligação.', '/volume 3', async (ctx, a) => {
+    // robo: sem audio/video respondido, o administrador esta falando do volume da musica da ligacao
+    if (c.callVolume && ctx.isAdmin && ![ctx.media, ctx.quoted].some(v => v && ['audio', 'video'].includes(v.kind))) return c.callVolume(ctx, a, ctx.cmdName === 'volume' ? 0 : +1)
     const x = await media(ctx, ['audio', 'video'], '*Responda um áudio* com /volume 2')
     const k = Math.max(0.1, Math.min(8, +(a.match(/\d+(?:[.,]\d+)?/)?.[0].replace(',', '.') || 2)))
     await ctx.reply.audio(await voice(x.buf, x.ext, `volume=${k},alimiter=limit=0.95`))

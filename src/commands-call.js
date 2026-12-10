@@ -10,7 +10,7 @@ export function addCall(add, c) {
   const card = (t, extra = '') => `🎵 *Música da ligação*\n\n💿 *${t.title}*${t.by ? '\n🎤 ' + t.by : ''}${t.secs ? '\n⏱️ ' + mmss(t.secs) : ''}\n📦 ${t.src}${t.url ? '\n🔗 ' + t.url : ''}${extra ? '\n\n' + extra : ''}`
   const statusText = () => {
     const s = cm().status()
-    return `📞 *Música na ligação*\n\n${s.on ? '🟢 LIGADA – atendo as chamadas e toco a música' : '🔴 DESLIGADA'}${s.on && !s.ready ? ' (iniciando o motor...)' : ''}\n${s.inCall ? `🎙️ Em chamada agora com ${s.peer}\n` : ''}🎵 ${s.track ? `*${s.track.title}*${s.track.by ? ' – ' + s.track.by : ''}` : 'nenhuma música escolhida (fica em silêncio)'}\n💾 Memória do servidor: ${s.mem} MB${s.crashed ? `\n⚠️ Foi desligada sozinha em ${new Date(s.crashed).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} porque o servidor reiniciou (falta de memória).` : ''}\n\n• /ligacao on · /ligacao off\n• /tocarligacao nome, link ou número (ou responda um áudio)\n• /playlistligacao · /proximaligacao\n• /desligarchamada · /ligar número`
+    return `📞 *Música na ligação*\n\n${s.on ? '🟢 LIGADA – atendo as chamadas e toco a música' : '🔴 DESLIGADA'}${s.on && !s.ready ? ' (iniciando o motor...)' : ''}\n${s.inCall ? `🎙️ Em chamada agora com ${s.peer}\n` : ''}🎵 ${s.track ? `*${s.track.title}*${s.track.by ? ' – ' + s.track.by : ''}` : 'nenhuma música escolhida (fica em silêncio)'}\n${volIcon(s.vol)} Volume: ${s.vol}%\n💾 Memória do servidor: ${s.mem} MB${s.crashed ? `\n⚠️ Foi desligada sozinha em ${new Date(s.crashed).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} porque o servidor reiniciou (falta de memória).` : ''}\n\n• /ligacao on · /ligacao off\n• /tocarligacao nome, link ou número (ou responda um áudio)\n• /playlistligacao · /proximaligacao\n• /volumeligacao 40 · /baixarligacao · /aumentarligacao\n• /desligarchamada · /ligar número`
   }
 
   add(['ligacao', 'atenderligacao', 'chamada'], cat, 'Liga/desliga o robô atender as ligações de voz e tocar música. Sem nada mostra o status.', '/ligacao on  ·  /ligacao off  ·  /ligacao', async (ctx, a) => {
@@ -24,6 +24,7 @@ export function addCall(add, c) {
     await ctx.reply.text(statusText())
   }, { admin: true })
 
+  const volIcon = v => v <= 0 ? '🔇' : v < 40 ? '🔈' : v < 80 ? '🔉' : '🔊'
   const norm = x => (x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').trim()
   const lista = () => { const s = cm().status(); return s.list.length ? s.list.map((t, i) => `${t.id === cm().st.cur ? '▶️' : `${i + 1}.`} ${t.title}${t.by ? ' – ' + t.by : ''}${t.secs ? ` (${mmss(t.secs)})` : ''}${t.ok ? '' : ' ⏳'}`).join('\n') : '_(vazia)_' }
   /** acha na playlist por numero ou por pedaco do nome */
@@ -71,6 +72,35 @@ export function addCall(add, c) {
     const m = cm(), t = pick(a || ''); if (!t) throw E(`Diga o número da música.\n\n${lista()}`)
     m.remove(m.st.list.indexOf(t)); await ctx.reply.text(`🗑️ *${t.title}* removida.\n\n🎶 *Playlist:*\n${lista()}`)
   }, { admin: true })
+
+  // volume da musica da ligacao: vale NA HORA (ate no meio da chamada) e fica salvo para as proximas
+  const STEP = 20
+  const volume = async (ctx, a, dir = 0) => {
+    const m = cm(), cur = m.volume(), raw = (a || '').trim(), t = norm(raw)
+    let v = null, rel
+    if ((rel = raw.match(/^([+-])\s*(\d{1,3})\s*%?$/))) v = cur + (rel[1] === '+' ? 1 : -1) * +rel[2]
+    else if ((rel = raw.match(/^(\d{1,3})\s*%?$/))) v = +rel[1]
+    else if (/^\++$/.test(raw)) v = cur + STEP * raw.length
+    else if (/^-+$/.test(raw)) v = cur - STEP * raw.length
+    else if (/^(mais|aumenta|aumentar|sobe|subir|alto|altura)$/.test(t)) v = cur + STEP
+    else if (/^(menos|baixa|baixar|abaixa|abaixar|diminui|diminuir|desce|descer)$/.test(t)) v = cur - STEP
+    else if (/^(mudo|silencio|zero|0)$/.test(t)) v = 0
+    else if (/^(baixinho|baixo|fundo|de fundo)$/.test(t)) v = 30
+    else if (/^(medio|meio|metade)$/.test(t)) v = 60
+    else if (/^(normal|padrao|original|cheio)$/.test(t)) v = 100
+    else if (/^(max|maximo|maxima|bombando|estourado)$/.test(t)) v = 150
+    else if (!raw && dir) v = cur + dir * STEP
+    else if (raw) throw E(`Não entendi o volume "${raw.slice(0, 20)}". Use um número de 0 a 150.\nEx: */volumeligacao 40* · */volumeligacao -* · */volumeligacao normal*`)
+    const set = v === null ? cur : m.setVolume(v)
+    const n = Math.round(Math.min(set, 100) / 10), bar = '▮'.repeat(n) + '▯'.repeat(10 - n) + (set > 100 ? ` +${set - 100}%` : '')
+    const when = v === null ? '' : m.call ? '\n🎙️ *Mudou ao vivo na chamada!*' : '\n✅ Vale já para a próxima ligação.'
+    const edge = v !== null && v !== set ? (set === 0 ? '\n_(já está no mínimo)_' : '\n_(o máximo é 150%)_') : ''
+    await ctx.reply.text(`${volIcon(set)} *Volume da música na ligação: ${set}%*\n${bar}${when}${edge}${set > 100 ? '\n_Acima de 100% pode distorcer._' : ''}\n\n• /volumeligacao 40 – escolhe (0 a 150)\n• /baixarligacao · /aumentarligacao – de ${STEP} em ${STEP}\n• /volumeligacao normal – volta ao original`)
+  }
+  c.callVolume = volume
+  add(['volumeligacao', 'volligacao', 'somligacao', 'volumemusica'], cat, 'Volume da música na ligação, de 0 a 150% (100 = original). Muda na hora, até no meio da chamada, e fica salvo.', '/volumeligacao 40  ·  /volumeligacao -  ·  /volumeligacao normal', (ctx, a) => volume(ctx, a), { admin: true })
+  add(['baixarligacao', 'abaixarligacao', 'baixarvolume', 'abaixarvolume', 'menosvolume'], cat, `Abaixa ${STEP}% do volume da música na ligação (ao vivo).`, '/baixarligacao', (ctx, a) => volume(ctx, a, -1), { admin: true })
+  add(['aumentarligacao', 'aumentarvolume', 'maisvolume', 'subirvolume'], cat, `Aumenta ${STEP}% do volume da música na ligação (ao vivo).`, '/aumentarligacao', (ctx, a) => volume(ctx, a, +1), { admin: true })
 
   add(['diarioligacao', 'logligacao'], cat, 'Mostra o que aconteceu nas últimas ligações (para achar problemas).', '/diarioligacao  ·  /diarioligacao limpar', async (ctx, a) => {
     if (/limpar|apagar/i.test(a || '')) { cm().st.trace = []; cm().save(); return ctx.reply.text('🧹 Diário limpo.') }

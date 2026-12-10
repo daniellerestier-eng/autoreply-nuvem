@@ -31,6 +31,7 @@ export class CallMusic {
     }
     if (s.resume) s.on = false
     s.pending = 0; s.inCall = 0; s.list ||= []; if (s.trace?.some(x => x.includes('[WASM log]'))) s.trace = []; this.save()
+    globalThis.__callVolume = this.gainOf(this.volume())
     this.note = null
     this.prepared = new Promise(r => setTimeout(r, 2000)).then(() => this.prepare()).catch(e => this.log.warn('📞 preparar playlist: ' + e.message))
   }
@@ -50,6 +51,10 @@ export class CallMusic {
     this.save()
   }
   file(t) { return path.join(this.dir, t.id + '.wav') }
+  /** volume da musica da ligacao em % (0-150, 100 = original). Curva perceptiva: 50% soa como "metade do som". */
+  volume() { const v = Number(this.st.vol); return Number.isFinite(v) ? v : 100 }
+  gainOf(v) { return Math.min(2.25, (Math.max(0, v) / 100) ** 2) }
+  setVolume(v) { v = Math.max(0, Math.min(150, Math.round(v))); this.st.vol = v; this.save(); globalThis.__callVolume = this.gainOf(v); this.trace(`volume ${v}%`, true); return v }
   /** a musica atual da playlist */
   add(t) { const s = this.st; s.list = s.list.filter(x => x.id !== t.id && !(t.ref && x.ref === t.ref)); s.list.push(t); while (s.list.length > 10) { const x = s.list.shift(); try { fs.unlinkSync(this.file(x)) } catch {} } s.cur = t.id; this.save(); return t }
   remove(i) { const s = this.st, [x] = s.list.splice(i, 1); if (!x) return null; for (const f of fs.readdirSync(this.dir)) if (f.startsWith(x.id + '.')) try { fs.unlinkSync(path.join(this.dir, f)) } catch {} if (s.cur === x.id) s.cur = s.list.at(-1)?.id; this.save(); return x }
@@ -210,6 +215,6 @@ export class CallMusic {
   }
   status() {
     const s = this.st, t = this.track()
-    return { on: !!s.on, ready: !!this.client, inCall: !!this.call, peer: this.peer, track: t, list: s.list.map(x => ({ ...x, ok: fs.existsSync(this.file(x)) })), crashed: s.crashed, trace: s.trace || [], mem: Math.round(process.memoryUsage().rss / 1e6) }
+    return { on: !!s.on, ready: !!this.client, inCall: !!this.call, peer: this.peer, track: t, vol: this.volume(), list: s.list.map(x => ({ ...x, ok: fs.existsSync(this.file(x)) })), crashed: s.crashed, trace: s.trace || [], mem: Math.round(process.memoryUsage().rss / 1e6) }
   }
 }

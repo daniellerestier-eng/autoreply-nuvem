@@ -83,12 +83,27 @@ export class CallMusic {
       if (!this.client) {
         try { this.prevRing ??= fs.readFileSync(this.ringFile(), 'utf8').split('\n').slice(-1500) } catch {}
         // mensagens do motor (silenciadas no vendor): so as importantes vao para o diario, sem imprimir nada
+        try { this.gprev ??= fs.readFileSync(this.ringFile().replace('callring', 'gring'), 'utf8').split('\n') } catch {}
+        const spam = new Map(), SPAM = /Can not find rtp callback with SSRC: (0x[0-9A-Fa-f]+), pt: (\d+)|(splitter rtc?p cb error)|srtp_rtp_cb unknown ssrc (?:0X)?(0x[0-9A-Fa-f]+)/
         globalThis.__callLog = (err, a) => {
           if (/audio_capture_driver_ is null/.test(String(a[0]))) return
           const t = a.map(x => x instanceof Error ? x.message : typeof x === 'object' ? JSON.stringify(x)?.slice(0, 400) : String(x)).join(' ').replace(/\s+/g, ' ')
-          if (!this.ringTimer) { this.ringTimer = setInterval(() => { if (this.ringDirty) { this.ringDirty = 0; try { fs.writeFileSync(this.ringFile(), (this.ring || []).slice(-1500).join('\n')) } catch {} } }, 1500); this.ringTimer.unref?.() }
+          // spam de RTP (centenas/s): so a 1a ocorrencia de cada SSRC entra; o resto vira contagem a cada 5s
+          const sm = SPAM.exec(t)
+          if (sm) { const k = sm[1] ? `rtp sem dono ${sm[1]}/pt${sm[2]}` : sm[3] ? 'splitter' : `srtp ssrc desconhecido ${sm[4]}`; const n = (spam.get(k) || 0) + 1; spam.set(k, n); if (n > 1) return }
+          if (!this.ringTimer) {
+            this.ringTimer = setInterval(() => {
+              if (spam.size && [...spam.values()].some(v => v > 1)) { const l = [...spam].filter(([, v]) => v > 1).map(([k, v]) => `${k} x${v - 1}`).join(', '); [...spam.keys()].forEach(k => spam.set(k, 1)); globalThis.__callLog(0, ['[spam 1.5s] ' + l]) }
+              if (this.ringDirty) { this.ringDirty = 0; try { fs.writeFileSync(this.ringFile(), (this.ring || []).slice(-3000).join('\n')) } catch {} }
+              if (this.gDirty) { this.gDirty = 0; try { fs.writeFileSync(this.ringFile().replace('callring', 'gring'), (this.gring || []).join('\n')) } catch {} }
+            }, 1500); this.ringTimer.unref?.()
+          }
           this.ringDirty = 1
-          const r = (this.ring ||= []); r.push(new Date().toISOString().slice(11, 19) + (err ? ' ERR ' : ' ') + t.slice(0, /GRUPO/.test(t) ? 2500 : 500)); if (r.length > 3000) r.splice(0, 500)
+          const line = new Date().toISOString().slice(11, 19) + (err ? ' ERR ' : ' ') + t.slice(0, /GRUPO/.test(t) ? 2500 : 500)
+          const r = (this.ring ||= []); r.push(line); if (r.length > 4000) r.splice(0, 500)
+          // log so da chamada de GRUPO: da offer ate a proxima offer (nao e apagado pela 1:1)
+          if (/offer de GRUPO/.test(t)) { this.gring = []; this.gOn = true } else if (/offer 1:1/.test(t)) this.gOn = false
+          if (this.gOn) { const g = (this.gring ||= []); g.push(line.length > 1500 && !/GRUPO/.test(t) ? line.slice(0, 1500) : line); if (g.length > 8000) this.gOn = false; this.gDirty = 1 }
           if (err || /OPENED|CLOSED|closed|failed|timeout|reject|terminate|accept|connected|ended|offer|exhausted|reconnect/i.test(t)) this.trace(t.slice(0, 170), true)
         }
         const { VoipClient } = await import('../vendor/wacall/lib/index.mjs')
@@ -172,7 +187,7 @@ export class CallMusic {
   /** diagnostico: log completo do motor + teste de rede (WebRTC/UDP) */
   async debug() {
     if (this.prevRing === undefined) this.prevRing = null
-    const out = { ring: (this.ring || []).slice(-1500), prev: this.prevRing, gcall: globalThis.__gcall || null, trace: this.st.trace || [], mem: Math.round(process.memoryUsage().rss / 1e6) }
+    const out = { ring: (this.ring || []).slice(-2500), prev: this.prevRing, gring: this.gring || null, gprev: this.gprev || null, gcall: globalThis.__gcall || null, trace: this.st.trace || [], mem: Math.round(process.memoryUsage().rss / 1e6) }
     try {
       const w = (await import('@roamhq/wrtc')).default
       const pc = new w.RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] })

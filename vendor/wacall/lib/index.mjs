@@ -603,7 +603,7 @@ export class VoipClient extends EventEmitter {
         const others = users.filter((u) => String(u.attrs.jid || "").split(/[:@]/)[0] !== self && String(u.attrs.state || "") === "connected");
         vlog(`[VoipClient] GRUPO roster: ${users.map((u) => String(u.attrs.jid).split("@")[0] + "=" + (u.attrs.state || "?")).join(" ")} | outros conectados: ${others.length}`);
         clearTimeout(c._aloneT);
-        if (others.length === 0) c._aloneT = setTimeout(() => { if (this.#activeCall === c) { vlog("[VoipClient] GRUPO: so o robo na chamada -> desligando"); c.end(); } }, 4000);
+        if (others.length === 0) c._aloneT = setTimeout(() => { if (this.#activeCall === c) { vlog("[VoipClient] GRUPO: so o robo na chamada -> desligando"); c.end(); } }, 8000);
     };
     #gTimeout = (callId) => {
         const c = this.#activeCall;
@@ -635,7 +635,7 @@ export class VoipClient extends EventEmitter {
         catch { }
     };
     #handleCallEvent = (eventType, eventData) => {
-        vlog(`[VoipClient] WASM Event ${eventType}:`, eventData ? eventData.slice(0, 100) : "");
+        vlog(`[VoipClient] ${globalThis.__gcall?.group ? "GRUPO " : ""}WASM Event ${eventType}:`, eventData ? eventData.slice(0, globalThis.__gcall?.group && eventType !== 71 ? 2000 : 100) : "");
         if (eventType === 16 && eventData) {
             try {
                 const parsed = JSON.parse(eventData);

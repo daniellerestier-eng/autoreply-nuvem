@@ -308,7 +308,7 @@ export class WhatsApp {
       return true
     }
     return {
-      chatKey, phone, group, name: msg.pushName || '', text, line: this.lineId,
+      chatKey, jid, phone, group, name: msg.pushName || '', text, line: this.lineId,
       inFlow: this.db.session(chatKey)?.status === 'active',
       media: md ? { ...md, download: () => this.dl(msg.message, msg.key) } : null,
       quoted: this.quotedOf(msg, jid),

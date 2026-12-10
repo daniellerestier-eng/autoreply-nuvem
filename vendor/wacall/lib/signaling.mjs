@@ -292,6 +292,13 @@ export class SignalingBridge {
                 if (signalingTag === "lobby") setTimeout(() => globalThis.__onLobbyAck?.(ackNode), 0);
                 const { encodeBinaryNode } = this.#baileys;
                 if (globalThis.__gcall?.group) { const n = lidNormalize(ackNode); if (n) vlog(`[Signaling] GRUPO: ${n} jid(s) @lid -> formato do motor no ack <${signalingTag}>`); }
+                // robo: resposta do lobby com versao (transaction-id) maior que a da entrada faz o motor recriar o
+                // proprio robo no FIM da lista de participantes; ai ele liga o audio dos outros antes do nosso e aborta
+                // ("No local audio stream" -> robo mudo, todos veem "reconectando"). Mesma versao = lista intacta.
+                if (globalThis.__gcall?.group && signalingTag === "lobby") {
+                    const gi = Array.isArray(ackNode.content) ? ackNode.content.find((c) => c?.tag === "group_info") : null, jtx = globalThis.__gcall.offer?.tx;
+                    if (gi?.attrs && jtx != null && String(gi.attrs["transaction-id"]) !== String(jtx)) { vlog(`[Signaling] GRUPO: versao do lobby ${gi.attrs["transaction-id"]} -> ${jtx} (mantem o robo primeiro na lista)`); gi.attrs["transaction-id"] = String(jtx); }
+                }
                 const ackPayload = Buffer.from(encodeBinaryNode(ackNode)).toString("base64");
                 const tcToken = String(effectivePeerJid).endsWith("@call") ? undefined : await this.ensureTcToken(effectivePeerJid, callbackPeerJid);
                 try {
@@ -382,11 +389,25 @@ export class SignalingBridge {
         let routedPeerJid = usableNode.tag === "offer"
             ? this.#preferDeviceRouteJid(senderDeviceJid, callbackPeerJid, storedPeerJid)
             : this.#preferOrderedRouteJid(mappedRemoteDeviceJid, storedPeerJid, senderDeviceJid, callbackPeerJid);
-        { // robo: remetente no MESMO formato em que o motor guardou os participantes (lid ou pn, lido dos logs do motor)
-            const g = globalThis.__gcall, m = String(routedPeerJid).match(/^(\d+)(:\d+)?@(lid|s\.whatsapp\.net)$/);
-            if (g?.group && usableNode.tag !== "offer" && m && (g.offer?.lid || []).concat(g.offer?.creator || []).some((x) => String(x).startsWith(m[1] + "@") || String(x).startsWith(m[1] + ":"))) {
-                const want = g.peerFmt === "pn" ? "s.whatsapp.net" : "lid", t = `${m[1]}${m[2] || ":0"}@${want}`;
-                if (t !== routedPeerJid) { vlog(`[Signaling] GRUPO: remetente ${routedPeerJid} -> ${t} (<${usableNode.tag}>)`); routedPeerJid = t; }
+        { // robo: cada mensagem vai ao motor com o remetente REAL. Antes, em grupo, tudo ia com o "par guardado" da chamada:
+          // as msgs da mae entravam como se fossem do criador (chaves/transport trocados) e, se o servidor falasse antes da
+          // offer (re-ring), o par guardado virava o proprio servidor (...@call -> "77A4:0@s.whatsapp.net") e o motor
+          // descartava TUDO como "unknown user" (inclusive o group_update com os relays) -> robo travado reconectando.
+          // Msg do servidor da chamada (@call) vai como o criador (o motor so aceita participantes que conhece).
+            const g = globalThis.__gcall, raw = String(voipChild.attrs.participant || node.attrs.participant || node.attrs.from || "");
+            // so na chamada de grupo cuja offer ja chegou (msg de outra chamada / antes da offer fica como estava: o motor ignora)
+            const fromCall = raw.endsWith("@call"), inGroup = !!g?.group && usableNode.tag !== "offer" && (!callIdForRouting || !g.offer?.callId || g.offer.callId === callIdForRouting);
+            if (inGroup) {
+                const J = /^(\d+)(:\d+)?@(lid|s\.whatsapp\.net)$/, o = g.offer || {}, num = (j) => String(j || "").split(/[:@]/)[0];
+                const m = fromCall ? String(voipChild.attrs["call-creator"] || usableNode.attrs?.["call-creator"] || o.creator || "").match(J) : raw.match(J);
+                if (m) {
+                    const want = g?.peerFmt === "pn" ? "s.whatsapp.net" : "lid", li = (o.lid || []).map(num), pi = (o.pn || []).map(num);
+                    let n = m[1];
+                    if (want === "lid" && m[3] !== "lid") { const i = pi.indexOf(n); if (i >= 0 && li[i]) n = li[i]; }
+                    else if (want !== "lid" && m[3] === "lid") { const i = li.indexOf(n); if (i >= 0 && pi[i]) n = pi[i]; }
+                    const t = `${n}${fromCall ? ":0" : (m[2] || ":0")}@${want}`;
+                    if (t !== routedPeerJid) { vlog(`[Signaling] GRUPO: remetente ${raw} -> ${t} (<${usableNode.tag}>, antes ${routedPeerJid})`); routedPeerJid = t; }
+                }
             }
         }
         if (callIdForRouting && routedPeerJid) {

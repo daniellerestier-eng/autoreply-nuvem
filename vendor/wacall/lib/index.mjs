@@ -121,7 +121,7 @@ function doAccept(engine, callId) {
     const st = globalThis.__gstrat();
     g.cur = st.k; g.callId = callId; g.pending = true; gsave();
     vlog(`[VoipClient] GRUPO estrategia #${st.k} ${st.name}`);
-    if (globalThis.__gcallEnd) setTimeout(() => globalThis.__gcallEnd(callId), 60000);
+    if (globalThis.__gcallEnd) setTimeout(() => globalThis.__gcallEnd(callId), 22000); // robo: sem midia em 22s -> sai (nao trava a chamada dos outros)
     if (st.skipFeed) return; // ja entrou direto na chegada da offer (signaling chama __gjoin)
     const go = () => { if (st.join) return doJoin(engine, st); try { engine.acceptCall(true, !!st.cam); } catch (e) { verr("[ActiveCall] acceptCall grupo erro:", e?.message || e); } };
     st.delay ? setTimeout(go, st.delay) : go();
@@ -607,8 +607,8 @@ export class VoipClient extends EventEmitter {
     };
     #gTimeout = (callId) => {
         const c = this.#activeCall;
-        if (!c || c.callId !== callId || c._wasActive || c._gotUpdate) return;
-        vlog("[VoipClient] GRUPO: 60s sem conectar, desistindo");
+        if (!c || c.callId !== callId || c._wasActive) return;
+        vlog("[VoipClient] GRUPO: 22s sem midia, saindo da chamada para nao travar a dos outros");
         this.#activeCall = null; c._forceEnd("timeout grupo"); this.#handleAudioCaptureStop();
         try { this.#engine?.endCall(0, true); } catch { }
         void this.#relay?.closeAll();

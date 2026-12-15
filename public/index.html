@@ -125,8 +125,8 @@ setInterval(()=>{if(T&&!document.hidden)refresh().then(()=>{if(tab==='home')pain
 
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>go(b.dataset.t))
 function go(t){tab=t;if(['home','flow','ai','cmd','leads','more'].includes(t))localStorage.arTab=t
- document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t||(b.dataset.t==='more'&&['settings','share','test','log','welcome','android','massa'].includes(t))))
- ;({home,flow,ai,cmd,leads,more,settings,share,test,log,welcome,android,massa})[t]();scrollTo(0,0)}
+ document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t||(b.dataset.t==='more'&&['settings','share','test','log','welcome','android','massa','repetir'].includes(t))))
+ ;({home,flow,ai,cmd,leads,more,settings,share,test,log,welcome,android,massa,repetir})[t]();scrollTo(0,0)}
 const sw=(id,label,on)=>`<label class="sw"><input type="checkbox" id="${id}" ${on?'checked':''}><i></i><span>${label}</span></label>`
 const bind=(id,fn,ev='change')=>{const e=document.getElementById(id);if(e)e.addEventListener(ev,()=>fn(e.type==='checkbox'?e.checked:e.value,e))}
 
@@ -148,6 +148,7 @@ async function paintHome(first){const el=$('#hm');if(!el)return;const on=S.state
  <h2>Atalhos</h2><div class="menu">
   <button onclick="go('flow')"><span class="ic">💬</span><span><b>Montar a conversa</b><small>Boas-vindas, enquetes e perguntas</small></span></button>
   <button onclick="go('cmd')"><span class="ic">⚡</span><span><b>Figurinhas e comandos</b><small>/fig, /semfundo, /anime, /falar…</small></span></button>
+  <button onclick="go('repetir')"><span class="ic">🔁</span><span><b>Mensagem repetida no grupo</b><small>A cada X tempo (mín. 40s) manda 1 ou 2 mensagens no grupo</small></span></button>
   <button onclick="go('massa')"><span class="ic">📣</span><span><b>Envio em massa</b><small>Mensagem personalizada para lista de números e grupos</small></span></button>
  <button onclick="go('test')"><span class="ic">🧪</span><span><b>Testar como cliente</b><small>Simule aqui mesmo</small></span></button>
   <button onclick="go('android')"><span class="ic">📲</span><span><b>Usar também no app Android</b><small>Código de acesso para o app</small></span></button></div>`
@@ -274,6 +275,45 @@ function more(){V().innerHTML=`<h1>Mais</h1><div class="menu">
  <p class="mut center">AutoReply Nuvem v${esc(S.version||'')} · servidor privado</p>`
  bind('lo',async()=>{if(!confirm('Desconectar o WhatsApp principal?'))return;await api('/api/logout',{line:'main'});pairCode='';await refresh();go('home')},'click')
  bind('out',()=>{if(!confirm('Sair? Guarde seu código de acesso antes.'))return;localStorage.removeItem('arToken');T='';boot()},'click')}
+// ------------------------------------------------------------------ MENSAGEM REPETIDA NO GRUPO
+let RP={line:'main',groups:null},rpT=null
+const rpFmt=s=>s%3600===0?s/3600+'h':s>=3600?Math.floor(s/3600)+'h'+Math.round(s%3600/60)+'min':s%60===0?s/60+' min':s>60?Math.floor(s/60)+'min'+s%60+'s':s+'s'
+const rpIn=ms=>{const s=Math.max(0,Math.round(ms/1000));return s<60?s+'s':s<3600?Math.floor(s/60)+'min '+s%60+'s':Math.floor(s/3600)+'h '+Math.round(s%3600/60)+'min'}
+function repetir(){const ls=(S.lines||[]).filter(l=>l.connected)
+ V().innerHTML=`<h1>🔁 Mensagem repetida no grupo</h1><p class="sub">O robô manda sozinho, a cada tempo que você escolher (mínimo 40 segundos), 1 ou 2 mensagens no grupo.</p>
+ <div id="rplist"></div>
+ <div class="card"><b>➕ Nova repetição</b>
+  <label class="f">Número que envia</label><select id="rpn">${ls.map(l=>`<option value="${esc(l.id)}" ${l.id===RP.line?'selected':''}>${esc(l.name)} ${l.me?.id?'(+'+esc(String(l.me.id).split(/[:@]/)[0])+')':''}</option>`).join('')||'<option value="">Nenhum número conectado</option>'}</select>
+  <label class="f">Grupo</label><div class="row" style="gap:8px"><select id="rpg" class="grow"><option value="">Toque em carregar →</option></select><button class="btn sm ghost" id="rpgl">🔄 Carregar</button></div>
+  <label class="f">A cada</label><div class="row" style="gap:8px"><input id="rpv" type="number" min="1" value="5" style="width:100px"><select id="rpu" style="width:auto"><option value="1">segundos</option><option value="60" selected>minutos</option><option value="3600">horas</option></select></div>
+  <p class="mut" style="font-size:12px">Mínimo 40 segundos.</p>
+  <label class="f">Mensagem 1</label><textarea id="rpm1" rows="4" placeholder="Ex: 🔥 Promoção do dia! Chame no privado."></textarea>
+  <label class="f">Mensagem 2 <small class="mut">(opcional)</small></label><textarea id="rpm2" rows="3" placeholder="Deixe vazio para mandar só 1 mensagem"></textarea>
+  <label class="f">Com 2 mensagens</label><select id="rpmo"><option value="ambas">Mandar as duas toda vez</option><option value="alternar">Alternar: uma de cada vez</option></select>
+  <label class="sw" style="display:flex;margin:12px 0"><input type="checkbox" id="rpnow" checked><i></i><span>Mandar a primeira agora</span></label>
+  <p class="mut" style="font-size:12px">Variáveis: {saudacao} = Bom dia/Boa tarde/Boa noite · {nome} = nome do grupo · {Oi|Olá} = sorteia uma.</p>
+  <button class="btn" id="rps" style="width:100%">🔁 Começar a repetir</button></div>`
+ const loadG=async()=>{const sel=$('#rpg');sel.innerHTML='<option value="">Carregando…</option>';try{const r=await api('/api/broadcast/groups?line='+encodeURIComponent($('#rpn').value||'main'));RP.groups=r.groups
+  sel.innerHTML=r.groups.length?'<option value="">Escolha o grupo</option>'+r.groups.map(g=>`<option value="${esc(g.id)}">${esc(g.nome||g.id)}${g.anuncio?' 🔒':''} (${g.membros})</option>`).join(''):'<option value="">O robô não está em nenhum grupo</option>'}catch(e){sel.innerHTML='<option value="">'+esc(e.message)+'</option>'}}
+ $('#rpgl').onclick=loadG;$('#rpn').onchange=e=>{RP.line=e.target.value;loadG()}
+ if(ls.length)loadG()
+ $('#rps').onclick=async()=>{const g=$('#rpg').value,every=Math.round(+$('#rpv').value*+$('#rpu').value),msgs=[$('#rpm1').value,$('#rpm2').value].map(x=>x.trim()).filter(Boolean)
+  if(!g)return toast('Escolha o grupo');if(!(every>=40))return toast('Mínimo 40 segundos');if(!msgs.length)return toast('Escreva a mensagem')
+  const gn=(RP.groups||[]).find(x=>x.id===g)?.nome||''
+  try{await api('/api/repeat/add',{line:$('#rpn').value||'main',group:g,groupName:gn,every,msgs,mode:$('#rpmo').value,now:$('#rpnow').checked});toast('Repetição criada ✅');$('#rpm1').value='';$('#rpm2').value='';rpPoll()}catch(e){toast(e.message)}}
+ rpPoll()}
+async function rpPoll(){clearTimeout(rpT);const el=$('#rplist');if(!el||tab!=='repetir')return;try{const r=await api('/api/repeat'),ts=r.tasks||[]
+ el.innerHTML=ts.length?ts.map(t=>`<div class="card"><div class="row"><b class="grow">${t.on?'🟢':'⏸️'} ${esc(t.groupName||t.group)}</b><span class="mut">a cada ${rpFmt(t.every)}</span></div>
+  ${t.msgs.map((m,i)=>`<div style="white-space:pre-wrap;background:var(--bg);border-radius:12px;padding:10px;margin-top:8px;font-size:14px">${t.msgs.length>1?`<small class="mut">Mensagem ${i+1}${t.mode==='alternar'?' (alterna)':''}</small><br>`:''}${esc(m)}</div>`).join('')}
+  <p class="mut" style="margin:8px 0">✅ ${t.sent}x enviada${t.last?' · última '+new Date(t.last).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):''}${t.on?' · próxima em '+rpIn(t.next-Date.now()):''}</p>${t.err?`<p style="color:#f85149;margin:4px 0">❗ ${esc(t.err)}</p>`:''}
+  <div class="row" style="gap:8px;flex-wrap:wrap">${t.on?`<button class="btn sm ghost grow" data-r="off" data-id="${t.id}">⏸️ Pausar</button>`:`<button class="btn sm grow" data-r="on" data-id="${t.id}">▶️ Ligar</button>`}<button class="btn sm ghost grow" data-r="test" data-id="${t.id}">📤 Enviar agora</button><button class="btn sm ghost grow" data-r="edit" data-id="${t.id}">⏱️ Tempo</button><button class="btn sm ghost grow" data-r="del" data-id="${t.id}">🗑️</button></div></div>`).join(''):''
+ el.querySelectorAll('[data-r]').forEach(b=>b.onclick=async()=>{const id=b.dataset.id,a=b.dataset.r,t=ts.find(x=>x.id===id);try{
+  if(a==='del'){if(!confirm('Apagar esta repetição?'))return;await api('/api/repeat/remove',{id})}
+  else if(a==='test'){b.disabled=true;await api('/api/repeat/test',{id});toast('Enviada ✅')}
+  else if(a==='edit'){const v=prompt('A cada quanto tempo? Ex: 40s, 5m, 1h',rpFmt(t.every).replace(' ',''));if(!v)return;await api('/api/repeat/update',{id,every:v.replace(/\s/g,'')})}
+  else await api('/api/repeat/update',{id,on:a==='on'})
+  rpPoll()}catch(e){toast(e.message);b.disabled=false}})
+ if(ts.length)rpT=setTimeout(rpPoll,5000)}catch(e){rpT=setTimeout(rpPoll,8000)}}
 // ------------------------------------------------------------------ ENVIO EM MASSA
 let MZ={text:localStorage.mzText||'{saudacao}, {primeiro_nome}! 👋\n\n',list:localStorage.mzList||'',line:'main',min:8,max:20},mzT=null
 const MZST={pending:'⏳',sent:'✅',failed:'⚠️',skipped:'🚫'},MZJ={running:'▶️ Enviando',paused:'⏸️ Pausado',done:'✅ Concluído',cancelled:'⛔ Cancelado'}

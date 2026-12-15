@@ -16,12 +16,14 @@ import { CallMusic } from './callmusic.js'
 import { Broadcast } from './broadcast.js'
 import { Repeat } from './repeat.js'
 import { whisperFiles } from './media/whisper.js'
+import { createRequire } from 'node:module'
+const hasMod = m => { try { createRequire(import.meta.url).resolve(m); return true } catch { return false } }
 import { Studio } from './media/studio.js'
 import { startHttp } from './server.js'
 import { openKv } from './kv.js'
 import { makeMigrate, importInto } from './migrate.js'
 
-const VERSION = '3.12.0'
+const VERSION = '3.12.1'
 const DATA = path.resolve(process.env.DATA_DIR || './data')
 fs.mkdirSync(DATA, { recursive: true })
 const log = makeLog()
@@ -95,7 +97,7 @@ commands.callmusic = new CallMusic({ db, log, dataDir: DATA })
 commands.sockOf = () => (lines.get(cfg.data.callLine || 'main') || lines.main())?.sock
 commands.callLine = { get: () => cfg.data.callLine || 'main', set: id => { cfg.data.callLine = id; cfg.s.flush() }, list: () => lines.status() }
 for (const l of lines.map.values()) if (l.state === 'open' && l.sock && l.lineId === (cfg.data.callLine || 'main')) commands.callmusic.attach(l.sock).catch(() => {})
-setTimeout(() => whisperFiles().then(() => log.info('🎙️ Transcrição local pronta (sem limite)')).catch(e => log.warn('modelo de voz: ' + e.message)), 20_000).unref?.()
+if (hasMod('onnxruntime-node')) setTimeout(() => whisperFiles().then(() => log.info('🎙️ Transcrição local pronta (sem limite)')).catch(e => log.warn('modelo de voz: ' + e.message)), 20_000).unref?.()
 
 startHttp({ migrate, port: +(process.env.PORT || 80), getToken: () => token, claim: async () => { if (token) return null; const t = newToken(); await saveToken(t); log.info('Senha criada pelo app'); return t }, wa, lines, cfg, db, engine, commands, studio, log, version: VERSION })
 

@@ -7,6 +7,8 @@ import { fork, execFile } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
+import { createRequire as __cr } from 'node:module'
+const ortOk = () => { try { __cr(import.meta.url).resolve('onnxruntime-node'); return true } catch { return false } }
 
 const REPO = 'https://huggingface.co/onnx-community/whisper-base/resolve/main/'
 const FILES = [['onnx/encoder_model_quantized.onnx', 'wb-enc.onnx', 20e6], ['onnx/decoder_model_quantized.onnx', 'wb-dec.onnx', 45e6], ['tokenizer.json', 'wb-tok.json', 4e5]]
@@ -40,6 +42,7 @@ const lane = fn => { const p = (globalThis.__heavyLane || Promise.resolve()).the
 
 /** Audio (ogg/mp3/qualquer) -> texto em portugues. */
 export function localTranscribe(buf, { dir, lang = 'pt', maxSec = 300 } = {}) {
+  if (!ortOk()) return Promise.reject(new Error('voz local indisponível neste servidor'))
   return lane(async () => {
     if (process.memoryUsage().rss > 260 * 1048576 && !process.env.BIG_RAM) throw Object.assign(new Error('memória alta, voz local pulada'), { userMsg: 'O servidor está ocupado agora 😅 Tente de novo em 1 minuto.' })
     const [enc, dec, tok] = await whisperFiles(dir)

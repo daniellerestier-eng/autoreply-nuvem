@@ -5,13 +5,14 @@
 REPO=daniellerestier-eng/autoreply-nuvem
 BASE=$(cd "$(dirname "$0")/.." && pwd)
 LIVE=/tmp/arn-live
+LOCKREF="$BASE/package-lock.json"; [ -f "$BASE/.lock.orig" ] && LOCKREF="$BASE/.lock.orig" # build enxuto (render-build.cjs) altera o lock
 mkdir -p "$LIVE"
 remote() { curl -fsS -m 15 "https://github.com/$REPO.git/info/refs?service=git-upload-pack" 2>/dev/null | grep -a -o '[0-9a-f]\{40\} refs/heads/main' | cut -c1-40; }
 fetch() {
   local d="$LIVE/$1"; [ -d "$d/src" ] && return 0
   rm -rf "$d.tmp"; mkdir -p "$d.tmp"
   if curl -fsSL -m 120 "https://codeload.github.com/$REPO/tar.gz/$1" | tar -xz -C "$d.tmp" --strip-components=1 \
-     && cmp -s "$d.tmp/package-lock.json" "$BASE/package-lock.json"; then
+     && cmp -s "$d.tmp/package-lock.json" "$LOCKREF"; then
     ln -s "$BASE/node_modules" "$d.tmp/node_modules"; mv "$d.tmp" "$d"; return 0
   fi
   rm -rf "$d.tmp"; echo "[live] $1: dependências mudaram, esperando o build do Render"; return 1

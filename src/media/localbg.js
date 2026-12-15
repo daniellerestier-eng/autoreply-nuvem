@@ -6,6 +6,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { fork } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { createRequire as __cr } from 'node:module'
+const ortOk = () => { try { __cr(import.meta.url).resolve('onnxruntime-node'); return true } catch { return false } }
 
 const MODEL = { file: 'u2netp.onnx', min: 4_000_000, urls: ['https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx'] }
 const SIZE = 320
@@ -28,6 +30,7 @@ async function modelPath(dir) {
 
 /** Foto -> PNG sem fundo (processo separado, ate 90 s). */
 export function localRemoveBg(buf, dir) {
+  if (!ortOk()) return Promise.reject(new Error('recorte local indisponível neste servidor'))
   const lane = fn => { const p = (globalThis.__heavyLane || Promise.resolve()).then(fn, fn); globalThis.__heavyLane = p.catch(() => {}); return p }
   return lane(() => removeBgNow(buf, dir))
 }

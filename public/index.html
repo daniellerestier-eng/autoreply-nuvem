@@ -148,7 +148,7 @@ async function paintHome(first){const el=$('#hm');if(!el)return;const on=S.state
  <h2>Atalhos</h2><div class="menu">
   <button onclick="go('flow')"><span class="ic">💬</span><span><b>Montar a conversa</b><small>Boas-vindas, enquetes e perguntas</small></span></button>
   <button onclick="go('cmd')"><span class="ic">⚡</span><span><b>Figurinhas e comandos</b><small>/fig, /semfundo, /anime, /falar…</small></span></button>
-  <button onclick="go('repetir')"><span class="ic">🔁</span><span><b>Mensagem repetida no grupo</b><small>A cada X tempo (mín. 40s) manda 1 ou 2 mensagens no grupo</small></span></button>
+  <button onclick="go('repetir')"><span class="ic">🔁</span><span><b>Mensagem repetida no grupo</b><small>A cada X tempo (mín. 40s) manda 1 ou 2 mensagens em 1 ou vários grupos</small></span></button>
   <button onclick="go('massa')"><span class="ic">📣</span><span><b>Envio em massa</b><small>Mensagem personalizada para lista de números e grupos</small></span></button>
  <button onclick="go('test')"><span class="ic">🧪</span><span><b>Testar como cliente</b><small>Simule aqui mesmo</small></span></button>
   <button onclick="go('android')"><span class="ic">📲</span><span><b>Usar também no app Android</b><small>Código de acesso para o app</small></span></button></div>`
@@ -280,11 +280,12 @@ let RP={line:'main',groups:null},rpT=null
 const rpFmt=s=>s%3600===0?s/3600+'h':s>=3600?Math.floor(s/3600)+'h'+Math.round(s%3600/60)+'min':s%60===0?s/60+' min':s>60?Math.floor(s/60)+'min'+s%60+'s':s+'s'
 const rpIn=ms=>{const s=Math.max(0,Math.round(ms/1000));return s<60?s+'s':s<3600?Math.floor(s/60)+'min '+s%60+'s':Math.floor(s/3600)+'h '+Math.round(s%3600/60)+'min'}
 function repetir(){const ls=(S.lines||[]).filter(l=>l.connected)
- V().innerHTML=`<h1>🔁 Mensagem repetida no grupo</h1><p class="sub">O robô manda sozinho, a cada tempo que você escolher (mínimo 40 segundos), 1 ou 2 mensagens no grupo.</p>
+ V().innerHTML=`<h1>🔁 Mensagem repetida no grupo</h1><p class="sub">O robô manda sozinho, a cada tempo que você escolher (mínimo 40 segundos), 1 ou 2 mensagens em um ou vários grupos.</p>
  <div id="rplist"></div>
  <div class="card"><b>➕ Nova repetição</b>
   <label class="f">Número que envia</label><select id="rpn">${ls.map(l=>`<option value="${esc(l.id)}" ${l.id===RP.line?'selected':''}>${esc(l.name)} ${l.me?.id?'(+'+esc(String(l.me.id).split(/[:@]/)[0])+')':''}</option>`).join('')||'<option value="">Nenhum número conectado</option>'}</select>
-  <label class="f">Grupo</label><div class="row" style="gap:8px"><select id="rpg" class="grow"><option value="">Toque em carregar →</option></select><button class="btn sm ghost" id="rpgl">🔄 Carregar</button></div>
+  <div class="row" style="gap:8px;align-items:center"><label class="f grow">Grupos <small class="mut" id="rpgc"></small></label><button class="btn sm ghost" id="rpga">☑️ Todos</button><button class="btn sm ghost" id="rpgl">🔄</button></div>
+  <input id="rpgf" placeholder="🔎 Buscar grupo" style="margin-bottom:6px"><div id="rpg" style="max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:6px 10px"><p class="mut">Carregando…</p></div>
   <label class="f">A cada</label><div class="row" style="gap:8px"><input id="rpv" type="number" min="1" value="5" style="width:100px"><select id="rpu" style="width:auto"><option value="1">segundos</option><option value="60" selected>minutos</option><option value="3600">horas</option></select></div>
   <p class="mut" style="font-size:12px">Mínimo 40 segundos.</p>
   <label class="f">Mensagem 1</label><textarea id="rpm1" rows="4" placeholder="Ex: 🔥 Promoção do dia! Chame no privado."></textarea>
@@ -293,17 +294,21 @@ function repetir(){const ls=(S.lines||[]).filter(l=>l.connected)
   <label class="sw" style="display:flex;margin:12px 0"><input type="checkbox" id="rpnow" checked><i></i><span>Mandar a primeira agora</span></label>
   <p class="mut" style="font-size:12px">Variáveis: {saudacao} = Bom dia/Boa tarde/Boa noite · {nome} = nome do grupo · {Oi|Olá} = sorteia uma.</p>
   <button class="btn" id="rps" style="width:100%">🔁 Começar a repetir</button></div>`
- const loadG=async()=>{const sel=$('#rpg');sel.innerHTML='<option value="">Carregando…</option>';try{const r=await api('/api/broadcast/groups?line='+encodeURIComponent($('#rpn').value||'main'));RP.groups=r.groups
-  sel.innerHTML=r.groups.length?'<option value="">Escolha o grupo</option>'+r.groups.map(g=>`<option value="${esc(g.id)}">${esc(g.nome||g.id)}${g.anuncio?' 🔒':''} (${g.membros})</option>`).join(''):'<option value="">O robô não está em nenhum grupo</option>'}catch(e){sel.innerHTML='<option value="">'+esc(e.message)+'</option>'}}
+ const cnt=()=>{const n=document.querySelectorAll('[data-rg]:checked').length;$('#rpgc').textContent=n?`(${n} marcado${n>1?'s':''})`:''}
+ const loadG=async()=>{const box=$('#rpg');box.innerHTML='<p class="mut">Carregando…</p>';try{const r=await api('/api/broadcast/groups?line='+encodeURIComponent($('#rpn').value||'main'));RP.groups=r.groups
+  box.innerHTML=r.groups.length?r.groups.map((g,i)=>`<label class="sw" style="display:flex;margin:6px 0" data-nm="${esc((g.nome||'').toLowerCase())}"><input type="checkbox" data-rg="${i}"><i></i><span>${esc(g.nome||g.id)} <small class="mut">${g.membros} membros${g.anuncio?' · 🔒 só admins':''}</small></span></label>`).join(''):'<p class="mut">O robô não está em nenhum grupo.</p>'
+  box.querySelectorAll('[data-rg]').forEach(c=>c.onchange=cnt);cnt()}catch(e){box.innerHTML='<p class="mut">'+esc(e.message)+'</p>'}}
+ $('#rpgf').oninput=e=>{const q=e.target.value.toLowerCase().trim();document.querySelectorAll('#rpg [data-nm]').forEach(l=>l.style.display=!q||l.dataset.nm.includes(q)?'flex':'none')}
+ $('#rpga').onclick=()=>{const vis=[...document.querySelectorAll('#rpg [data-nm]')].filter(l=>l.style.display!=='none').map(l=>l.querySelector('input'));const all=vis.every(c=>c.checked);vis.forEach(c=>c.checked=!all);cnt()}
  $('#rpgl').onclick=loadG;$('#rpn').onchange=e=>{RP.line=e.target.value;loadG()}
  if(ls.length)loadG()
- $('#rps').onclick=async()=>{const g=$('#rpg').value,every=Math.round(+$('#rpv').value*+$('#rpu').value),msgs=[$('#rpm1').value,$('#rpm2').value].map(x=>x.trim()).filter(Boolean)
-  if(!g)return toast('Escolha o grupo');if(!(every>=40))return toast('Mínimo 40 segundos');if(!msgs.length)return toast('Escreva a mensagem')
-  const gn=(RP.groups||[]).find(x=>x.id===g)?.nome||''
-  try{await api('/api/repeat/add',{line:$('#rpn').value||'main',group:g,groupName:gn,every,msgs,mode:$('#rpmo').value,now:$('#rpnow').checked});toast('Repetição criada ✅');$('#rpm1').value='';$('#rpm2').value='';rpPoll()}catch(e){toast(e.message)}}
+ $('#rps').onclick=async()=>{const gs=[...document.querySelectorAll('[data-rg]:checked')].map(c=>{const g=RP.groups[+c.dataset.rg];return{id:g.id,name:g.nome}}),every=Math.round(+$('#rpv').value*+$('#rpu').value),msgs=[$('#rpm1').value,$('#rpm2').value].map(x=>x.trim()).filter(Boolean)
+  if(!gs.length)return toast('Marque pelo menos 1 grupo');if(!(every>=40))return toast('Mínimo 40 segundos');if(!msgs.length)return toast('Escreva a mensagem')
+  try{await api('/api/repeat/add',{line:$('#rpn').value||'main',groups:gs,every,msgs,mode:$('#rpmo').value,now:$('#rpnow').checked});toast('Repetição criada ✅');$('#rpm1').value='';$('#rpm2').value='';document.querySelectorAll('[data-rg]').forEach(c=>c.checked=false);cnt();rpPoll()}catch(e){toast(e.message)}}
  rpPoll()}
 async function rpPoll(){clearTimeout(rpT);const el=$('#rplist');if(!el||tab!=='repetir')return;try{const r=await api('/api/repeat'),ts=r.tasks||[]
- el.innerHTML=ts.length?ts.map(t=>`<div class="card"><div class="row"><b class="grow">${t.on?'🟢':'⏸️'} ${esc(t.groupName||t.group)}</b><span class="mut">a cada ${rpFmt(t.every)}</span></div>
+ el.innerHTML=ts.length?ts.map(t=>`<div class="card"><div class="row"><b class="grow">${t.on?'🟢':'⏸️'} ${(t.groups||[]).length>1?`${t.groups.length} grupos`:esc(t.groupName||t.group)}</b><span class="mut">a cada ${rpFmt(t.every)}</span></div>
+  ${(t.groups||[]).length>1?`<p class="mut" style="margin:6px 0;font-size:13px">👥 ${t.groups.map(g=>esc(g.name||g.id.split('@')[0])+((g.fails||0)>=3?' ⚠️':'')).join(' · ')}</p>`:''}
   ${t.msgs.map((m,i)=>`<div style="white-space:pre-wrap;background:var(--bg);border-radius:12px;padding:10px;margin-top:8px;font-size:14px">${t.msgs.length>1?`<small class="mut">Mensagem ${i+1}${t.mode==='alternar'?' (alterna)':''}</small><br>`:''}${esc(m)}</div>`).join('')}
   <p class="mut" style="margin:8px 0">✅ ${t.sent}x enviada${t.last?' · última '+new Date(t.last).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):''}${t.on?' · próxima em '+rpIn(t.next-Date.now()):''}</p>${t.err?`<p style="color:#f85149;margin:4px 0">❗ ${esc(t.err)}</p>`:''}
   <div class="row" style="gap:8px;flex-wrap:wrap">${t.on?`<button class="btn sm ghost grow" data-r="off" data-id="${t.id}">⏸️ Pausar</button>`:`<button class="btn sm grow" data-r="on" data-id="${t.id}">▶️ Ligar</button>`}<button class="btn sm ghost grow" data-r="test" data-id="${t.id}">📤 Enviar agora</button><button class="btn sm ghost grow" data-r="edit" data-id="${t.id}">⏱️ Tempo</button><button class="btn sm ghost grow" data-r="del" data-id="${t.id}">🗑️</button></div></div>`).join(''):''

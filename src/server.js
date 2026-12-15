@@ -123,6 +123,10 @@ export function startHttp({ migrate, port, getToken, claim, wa, lines, cfg, db, 
     if (req.method === 'GET' && ['/site', '/site/', '/criar'].includes(url.pathname)) return send(res, 200, fs.readFileSync(path.join(path.dirname(PANEL), 'site.html'), 'utf8'), 'text/html; charset=utf-8')
     if (req.method === 'GET' && url.pathname === '/cmd.js') return send(res, 200, fs.readFileSync(path.join(path.dirname(PANEL), 'cmd.js'), 'utf8'), 'text/javascript; charset=utf-8')
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) return send(res, 200, fs.readFileSync(PANEL, 'utf8'), 'text/html; charset=utf-8')
+    if (req.method === 'GET' && ['/instalar', '/instalar/', '/servidor'].includes(url.pathname)) { // pagina publica: botao que cria um servidor novo no Render
+      const repo = process.env.INSTALL_REPO || 'https://github.com/daniellerestier-eng/autoreply-nuvem'
+      return send(res, 200, fs.readFileSync(path.join(path.dirname(PANEL), 'instalar.html'), 'utf8').replace('__DEPLOY__', JSON.stringify('https://render.com/deploy?repo=' + repo)), 'text/html; charset=utf-8')
+    }
     if (url.pathname === '/health') return send(res, 200, { ok: true, claimable: !getToken() })
     // Primeira conexao (Render): o app cria a senha. Depois disso fica bloqueado.
     if (req.method === 'POST' && url.pathname === '/api/claim') {

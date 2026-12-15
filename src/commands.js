@@ -14,6 +14,7 @@ import { addExtra5 } from './commands-extra5.js'
 import { addExtra6 } from './commands-extra6.js'
 import { addGames } from './commands-games.js'
 import { addCall } from './commands-call.js'
+import { addMassa } from './commands-massa.js'
 
 const PREFIX = /^[/!.#]\s*([a-z0-9çãâáàéêíóôõú]+)(?=\s|$)\s*([\s\S]*)$/i
 
@@ -321,6 +322,7 @@ export class Commands {
     addGames(add, this)
     addCall(add, this)
     addPix(add, this)
+    addMassa(add, this)
 
     // ---------------------------------------------------------------- administrador
     add(['status'], 'Administrador', 'Resumo do robô hoje.', '/status', async ctx => {

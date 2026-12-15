@@ -13,13 +13,14 @@ import { Lines } from './lines.js'
 import { Commands } from './commands.js'
 import { Pix } from './pix.js'
 import { CallMusic } from './callmusic.js'
+import { Broadcast } from './broadcast.js'
 import { whisperFiles } from './media/whisper.js'
 import { Studio } from './media/studio.js'
 import { startHttp } from './server.js'
 import { openKv } from './kv.js'
 import { makeMigrate, importInto } from './migrate.js'
 
-const VERSION = '3.10.31'
+const VERSION = '3.11.0'
 const DATA = path.resolve(process.env.DATA_DIR || './data')
 fs.mkdirSync(DATA, { recursive: true })
 const log = makeLog()
@@ -86,6 +87,7 @@ commands.pix = new Pix({ cfg, db, log,
   send: async (k, content) => { if (k.startsWith('test:')) { testOut.get(k)?.push(content.image ? { type: 'image', caption: content.caption } : { type: 'text', text: content.text }); return true } return lines.route(k).sendRaw(k, content) },
   ownerKey: () => lines.main()?.me?.id || '' })
 commands.pix.watch()
+commands.broadcast = new Broadcast({ db, lines, log })
 // musica na ligacao: o motor so sobe se estiver ligado (/ligacao on), a cada conexao do numero principal
 commands.callmusic = new CallMusic({ db, log, dataDir: DATA })
 commands.sockOf = () => (lines.get(cfg.data.callLine || 'main') || lines.main())?.sock

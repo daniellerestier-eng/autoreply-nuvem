@@ -125,8 +125,8 @@ setInterval(()=>{if(T&&!document.hidden)refresh().then(()=>{if(tab==='home')pain
 
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>go(b.dataset.t))
 function go(t){tab=t;if(['home','flow','ai','cmd','leads','more'].includes(t))localStorage.arTab=t
- document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t||(b.dataset.t==='more'&&['settings','share','test','log','welcome','android'].includes(t))))
- ;({home,flow,ai,cmd,leads,more,settings,share,test,log,welcome,android})[t]();scrollTo(0,0)}
+ document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t||(b.dataset.t==='more'&&['settings','share','test','log','welcome','android','massa'].includes(t))))
+ ;({home,flow,ai,cmd,leads,more,settings,share,test,log,welcome,android,massa})[t]();scrollTo(0,0)}
 const sw=(id,label,on)=>`<label class="sw"><input type="checkbox" id="${id}" ${on?'checked':''}><i></i><span>${label}</span></label>`
 const bind=(id,fn,ev='change')=>{const e=document.getElementById(id);if(e)e.addEventListener(ev,()=>fn(e.type==='checkbox'?e.checked:e.value,e))}
 
@@ -148,7 +148,8 @@ async function paintHome(first){const el=$('#hm');if(!el)return;const on=S.state
  <h2>Atalhos</h2><div class="menu">
   <button onclick="go('flow')"><span class="ic">💬</span><span><b>Montar a conversa</b><small>Boas-vindas, enquetes e perguntas</small></span></button>
   <button onclick="go('cmd')"><span class="ic">⚡</span><span><b>Figurinhas e comandos</b><small>/fig, /semfundo, /anime, /falar…</small></span></button>
-  <button onclick="go('test')"><span class="ic">🧪</span><span><b>Testar como cliente</b><small>Simule aqui mesmo</small></span></button>
+  <button onclick="go('massa')"><span class="ic">📣</span><span><b>Envio em massa</b><small>Mensagem personalizada para lista de números e grupos</small></span></button>
+ <button onclick="go('test')"><span class="ic">🧪</span><span><b>Testar como cliente</b><small>Simule aqui mesmo</small></span></button>
   <button onclick="go('android')"><span class="ic">📲</span><span><b>Usar também no app Android</b><small>Código de acesso para o app</small></span></button></div>`
  el.innerHTML=h
  bind('tgl',async()=>{await api('/api/bot',{enabled:!S.botEnabled});C.botEnabled=!S.botEnabled;await refresh();paintHome(true)},'click')
@@ -273,6 +274,51 @@ function more(){V().innerHTML=`<h1>Mais</h1><div class="menu">
  <p class="mut center">AutoReply Nuvem v${esc(S.version||'')} · servidor privado</p>`
  bind('lo',async()=>{if(!confirm('Desconectar o WhatsApp principal?'))return;await api('/api/logout',{line:'main'});pairCode='';await refresh();go('home')},'click')
  bind('out',()=>{if(!confirm('Sair? Guarde seu código de acesso antes.'))return;localStorage.removeItem('arToken');T='';boot()},'click')}
+// ------------------------------------------------------------------ ENVIO EM MASSA
+let MZ={text:localStorage.mzText||'{saudacao}, {primeiro_nome}! 👋\n\n',list:localStorage.mzList||'',line:'main',min:8,max:20},mzT=null
+const MZST={pending:'⏳',sent:'✅',failed:'⚠️',skipped:'🚫'},MZJ={running:'▶️ Enviando',paused:'⏸️ Pausado',done:'✅ Concluído',cancelled:'⛔ Cancelado'}
+function massa(){const ls=(S.lines||[]).filter(l=>l.connected)
+ V().innerHTML=`<h1>📣 Envio em massa</h1><p class="sub">Uma mensagem personalizada para cada pessoa da lista (e para grupos). Envia um de cada vez, com intervalo, para proteger o seu número.</p>
+ <div id="mzjob"></div>
+ <div class="card"><label class="f">1. Mensagem</label>
+  <div class="row" style="flex-wrap:wrap;gap:6px;margin:0 0 8px">${['{nome}','{primeiro_nome}','{saudacao}','{numero}','{campo1}','{Oi|Olá|E aí}'].map(v=>`<button class="btn sm ghost" data-v="${esc(v)}">${esc(v)}</button>`).join('')}</div>
+  <textarea id="mzt" rows="6" placeholder="Olá {primeiro_nome}, tudo bem?">${esc(MZ.text)}</textarea>
+  <p class="mut" style="font-size:12px">{nome} = nome da lista · {primeiro_nome} = só o primeiro · {saudacao} = Bom dia/Boa tarde/Boa noite · {campo1}, {campo2} = colunas extras da lista · {Oi|Olá} = cada pessoa recebe uma variação (ajuda a não ser bloqueado)</p></div>
+ <div class="card"><label class="f">2. Lista (um por linha)</label>
+  <textarea id="mzl" rows="8" placeholder="5524999998888 João&#10;Maria; 24 98888-7777; Centro&#10;+1 305 555 1234 Ana&#10;https://chat.whatsapp.com/XXXX Grupo da família">${esc(MZ.list)}</textarea>
+  <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:8px"><label class="btn sm ghost">📄 Importar CSV/TXT<input type="file" id="mzf" accept=".csv,.txt,text/*" hidden></label><button class="btn sm ghost" id="mzg">👥 Escolher grupos do robô</button><button class="btn sm ghost" id="mzc">🧹 Limpar</button></div>
+  <div id="mzgl"></div>
+  <p class="mut" style="font-size:12px">Número com DDD (sem o 55 também serve) ou com + para fora do Brasil. Nome e campos extras separados por vírgula, ponto e vírgula ou espaço. Repetidos são ignorados.</p></div>
+ <div class="card"><label class="f">3. Enviar por</label><select id="mzn">${ls.map(l=>`<option value="${esc(l.id)}" ${l.id===MZ.line?'selected':''}>${esc(l.name)} ${l.me?.id?'(+'+esc(String(l.me.id).split(/[:@]/)[0])+')':''}</option>`).join('')||'<option value="">Nenhum número conectado</option>'}</select>
+  <label class="f">Intervalo entre mensagens (segundos)</label><div class="row" style="gap:8px"><input id="mzmin" type="number" min="3" value="${MZ.min}" style="width:90px"><span class="mut">até</span><input id="mzmax" type="number" min="3" value="${MZ.max}" style="width:90px"></div>
+  <p class="mut" style="font-size:12px">Recomendado 8–20s. Muito rápido = risco do WhatsApp bloquear o número. Envie só para quem conhece você.</p>
+  <div class="row" style="gap:8px;margin-top:10px"><button class="btn ghost grow" id="mzp">👀 Pré-visualizar</button><button class="btn grow" id="mzs">🚀 Enviar</button></div><div id="mzpv"></div></div>`
+ const t=$('#mzt'),l=$('#mzl'),keep=()=>{MZ.text=t.value;MZ.list=l.value;localStorage.mzText=t.value;localStorage.mzList=l.value}
+ t.oninput=keep;l.oninput=keep
+ document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{const v=b.dataset.v,p=t.selectionStart??t.value.length;t.value=t.value.slice(0,p)+v+t.value.slice(t.selectionEnd??p);t.focus();t.selectionStart=t.selectionEnd=p+v.length;keep()})
+ $('#mzf').onchange=async e=>{const f=e.target.files[0];if(!f)return;const x=(await f.text()).replace(/^﻿/,'');l.value=(l.value.trim()?l.value.trim()+'\n':'')+x.trim();keep();toast('Lista importada')}
+ $('#mzc').onclick=()=>{if(confirm('Limpar a lista?')){l.value='';keep()}}
+ $('#mzn').onchange=e=>MZ.line=e.target.value
+ $('#mzg').onclick=async()=>{const el=$('#mzgl');el.innerHTML='<p class="mut">Carregando grupos…</p>';try{const r=await api('/api/broadcast/groups?line='+encodeURIComponent($('#mzn').value||'main'))
+  if(!r.groups.length){el.innerHTML='<p class="mut">O robô não está em nenhum grupo.</p>';return}
+  el.innerHTML=`<div class="card" style="margin-top:8px;max-height:260px;overflow:auto">${r.groups.map((g,i)=>`<label class="sw" style="display:flex;margin:4px 0"><input type="checkbox" data-g="${i}"><i></i><span>${esc(g.nome||g.id)} <small class="mut">${g.membros} membros${g.anuncio?' · 🔒 só admins':''}</small></span></label>`).join('')}</div><button class="btn sm" id="mzga">➕ Adicionar marcados à lista</button>`
+  $('#mzga').onclick=()=>{const add=[...document.querySelectorAll('[data-g]:checked')].map(c=>{const g=r.groups[+c.dataset.g];return g.id+' '+g.nome});if(!add.length)return toast('Marque algum grupo');l.value=(l.value.trim()?l.value.trim()+'\n':'')+add.join('\n');keep();el.innerHTML='';toast(add.length+' grupo(s) adicionado(s)')}}catch(e){el.innerHTML='<p class="mut">'+esc(e.message)+'</p>'}}
+ $('#mzp').onclick=async()=>{keep();try{const r=await api('/api/broadcast/preview',{list:l.value,text:t.value});$('#mzpv').innerHTML=`<div class="card" style="margin-top:10px"><b>${r.count} destino(s)</b>${r.groups?` · ${r.groups} grupo(s)`:''}${r.invalid.length?`<p class="mut">⚠️ Ignoradas (${r.invalid.length}): ${esc(r.invalid.slice(0,5).join(' | '))}</p>`:''}${r.sample.map(x=>`<div style="margin-top:10px"><small class="mut">${esc(x.nome||'(sem nome)')} · ${esc(x.numero)}</small><div style="white-space:pre-wrap;background:var(--bg);border-radius:12px;padding:10px;margin-top:4px">${esc(x.msg)}</div></div>`).join('')}</div>`}catch(e){toast(e.message)}}
+ $('#mzs').onclick=async()=>{keep();try{const pv=await api('/api/broadcast/preview',{list:l.value,text:t.value});if(!pv.count)return toast('Nenhum número válido');const mn=+$('#mzmin').value||8,mx=Math.max(mn,+$('#mzmax').value||20);MZ.min=mn;MZ.max=mx
+  if(!confirm(`Enviar para ${pv.count} destino(s)?\nLeva cerca de ${Math.ceil(pv.count*(mn+mx)/2/60)} min.`))return
+  await api('/api/broadcast/start',{list:l.value,text:t.value,line:$('#mzn').value||'main',minDelay:mn,maxDelay:mx});toast('Envio iniciado');mzPoll()}catch(e){toast(e.message)}}
+ mzPoll()}
+async function mzPoll(){clearTimeout(mzT);const el=$('#mzjob');if(!el||tab!=='massa')return;try{const r=await api('/api/broadcast'),j=r.job
+ if(!j){el.innerHTML=r.history?.length?`<div class="card"><b>Últimos envios</b>${r.history.slice(0,5).map(h=>`<p class="mut" style="margin:6px 0">${new Date(h.at).toLocaleString('pt-BR')} · ${MZJ[h.status]||h.status} · ✅ ${h.sent}/${h.total}${h.skipped?` · 🚫 ${h.skipped}`:''}${h.failed?` · ⚠️ ${h.failed}`:''}</p>`).join('')}</div>`:'';return}
+ const done=j.sent+j.failed+j.skipped,pc=Math.round(done*100/j.total),live=j.status==='running'||j.status==='paused',left=j.total-done,eta=Math.ceil(left*(j.minDelay+j.maxDelay)/2/60)
+ el.innerHTML=`<div class="card"><div class="row"><b class="grow">${MZJ[j.status]||j.status}</b><span>${done}/${j.total}</span></div>
+  <div style="height:10px;background:var(--line);border-radius:6px;overflow:hidden;margin:10px 0"><div style="height:100%;width:${pc}%;background:var(--acc,#25d366)"></div></div>
+  <p>✅ ${j.sent} enviadas · 🚫 ${j.skipped} sem WhatsApp · ⚠️ ${j.failed} falhas${j.status==='running'&&left?` · ⏱️ ≈ ${eta} min`:''}</p>${j.error?`<p class="mut">❗ ${esc(j.error)}</p>`:''}
+  <div class="row" style="gap:8px">${j.status==='running'?'<button class="btn ghost grow" data-a="pause">⏸️ Pausar</button>':''}${j.status==='paused'?'<button class="btn grow" data-a="resume">▶️ Continuar</button>':''}${live?'<button class="btn ghost grow" data-a="cancel">⛔ Cancelar</button>':'<button class="btn ghost grow" data-a="clear">🆕 Novo envio</button>'}</div>
+  <details style="margin-top:10px"><summary>Ver lista (${j.total})</summary><div style="max-height:260px;overflow:auto">${j.items.map(i=>`<p style="margin:4px 0;font-size:13px">${MZST[i.st]||''} ${esc(i.nome||'')} <span class="mut">${esc(i.numero)}${i.err?' · '+esc(i.err):''}</span></p>`).join('')}</div></details></div>`
+ el.querySelectorAll('[data-a]').forEach(b=>b.onclick=async()=>{if(b.dataset.a==='cancel'&&!confirm('Cancelar o envio?'))return;try{await api('/api/broadcast/action',{action:b.dataset.a});mzPoll()}catch(e){toast(e.message)}})
+ if(live)mzT=setTimeout(mzPoll,3000)}catch(e){mzT=setTimeout(mzPoll,6000)}}
+
 function welcome(){V().innerHTML=`<div class="card hero"><h1>🎉 Acesso criado!</h1><p>Este é o seu <b>código de acesso privado</b>. Guarde num lugar seguro: ele é a chave do seu servidor.</p><div class="mono" id="ac">${esc(appCode())}</div><div style="height:10px"></div><button class="btn big" id="cp">📋 Copiar código</button></div>
  <div class="card"><b>Próximo passo:</b> conectar o seu WhatsApp. Leva 1 minuto.</div><button class="btn big" onclick="go('home')">Conectar o WhatsApp →</button>`
  bind('cp',()=>{navigator.clipboard.writeText(appCode());toast('Copiado ✅')},'click')}

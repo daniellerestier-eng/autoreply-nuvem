@@ -38,7 +38,8 @@ export class WhatsApp {
     try { this.sock?.ev?.removeAllListeners?.(); this.sock?.end?.(undefined) } catch {}
     const { state, saveCreds } = await this.auth.load()
     // codigo pedido mas nunca pareado: sem isso o socket novo tenta "logar" com o numero, toma 401 e apaga tudo
-    if (state.creds?.me && !state.creds.account) { delete state.creds.me; delete state.creds.pairingCode }
+    const c = state.creds
+    if (c?.me && c.pairingCode && !c.registered && !c.account && !c.platform) { delete c.me; delete c.pairingCode }
     let version
     try { version = (await fetchLatestBaileysVersion()).version } catch { /* usa a versao embutida */ }
     const logger = pino({ level: process.env.WA_LOG || 'silent' })
@@ -94,7 +95,7 @@ export class WhatsApp {
       }
       // 515 = celular aceitou o codigo/QR: o WhatsApp pede para reconectar JA (esperar aqui fazia o celular desistir)
       if (code === DisconnectReason.restartRequired) { this.state = 'pairing'; this.log.info('🔄 Reiniciando conexão após o pareamento'); return this.schedule(300) }
-      const unpaired = !this.creds?.account && !this.me
+      const unpaired = !this.me && !this.creds?.account && !this.creds?.registered
       if (unpaired) { // sem login (QR expirou etc.): volta logo, sem espera crescente
         this.state = 'connecting'
         const p = this.pair

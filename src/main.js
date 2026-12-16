@@ -23,7 +23,7 @@ import { startHttp } from './server.js'
 import { openKv } from './kv.js'
 import { makeMigrate, importInto } from './migrate.js'
 
-const VERSION = '3.12.2'
+const VERSION = '3.13.0'
 const DATA = path.resolve(process.env.DATA_DIR || './data')
 fs.mkdirSync(DATA, { recursive: true })
 const log = makeLog()
@@ -91,7 +91,7 @@ commands.pix = new Pix({ cfg, db, log,
   ownerKey: () => lines.main()?.me?.id || '' })
 commands.pix.watch()
 commands.broadcast = new Broadcast({ db, lines, log })
-commands.repeat = new Repeat({ db, lines, log })
+commands.repeat = new Repeat({ db, lines, log, cfg, kv, dataDir: DATA })
 // musica na ligacao: o motor so sobe se estiver ligado (/ligacao on), a cada conexao do numero principal
 commands.callmusic = new CallMusic({ db, log, dataDir: DATA })
 commands.sockOf = () => (lines.get(cfg.data.callLine || 'main') || lines.main())?.sock

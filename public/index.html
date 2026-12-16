@@ -148,7 +148,7 @@ async function paintHome(first){const el=$('#hm');if(!el)return;const on=S.state
  <h2>Atalhos</h2><div class="menu">
   <button onclick="go('flow')"><span class="ic">💬</span><span><b>Montar a conversa</b><small>Boas-vindas, enquetes e perguntas</small></span></button>
   <button onclick="go('cmd')"><span class="ic">⚡</span><span><b>Figurinhas e comandos</b><small>/fig, /semfundo, /anime, /falar…</small></span></button>
-  <button onclick="go('repetir')"><span class="ic">🔁</span><span><b>Mensagem repetida no grupo</b><small>A cada X tempo (mín. 40s) manda 1 ou 2 mensagens em 1 ou vários grupos</small></span></button>
+  <button onclick="go('repetir')"><span class="ic">🛍️</span><span><b>Modo Loja</b><small>Anúncio automático nos grupos: foto, preço, QR Code Pix e link pro PV</small></span></button>
   <button onclick="go('massa')"><span class="ic">📣</span><span><b>Envio em massa</b><small>Mensagem personalizada para lista de números e grupos</small></span></button>
  <button onclick="go('test')"><span class="ic">🧪</span><span><b>Testar como cliente</b><small>Simule aqui mesmo</small></span></button>
   <button onclick="go('android')"><span class="ic">📲</span><span><b>Usar também no app Android</b><small>Código de acesso para o app</small></span></button></div>`
@@ -275,50 +275,92 @@ function more(){V().innerHTML=`<h1>Mais</h1><div class="menu">
  <p class="mut center">AutoReply Nuvem v${esc(S.version||'')} · servidor privado</p>`
  bind('lo',async()=>{if(!confirm('Desconectar o WhatsApp principal?'))return;await api('/api/logout',{line:'main'});pairCode='';await refresh();go('home')},'click')
  bind('out',()=>{if(!confirm('Sair? Guarde seu código de acesso antes.'))return;localStorage.removeItem('arToken');T='';boot()},'click')}
-// ------------------------------------------------------------------ MENSAGEM REPETIDA NO GRUPO
-let RP={line:'main',groups:null},rpT=null
+// ------------------------------------------------------------------ MODO LOJA (anuncios automaticos nos grupos)
+let RP={line:'main',groups:null,edit:null,img:'',imgData:''},rpT=null
 const rpFmt=s=>s%3600===0?s/3600+'h':s>=3600?Math.floor(s/3600)+'h'+Math.round(s%3600/60)+'min':s%60===0?s/60+' min':s>60?Math.floor(s/60)+'min'+s%60+'s':s+'s'
 const rpIn=ms=>{const s=Math.max(0,Math.round(ms/1000));return s<60?s+'s':s<3600?Math.floor(s/60)+'min '+s%60+'s':Math.floor(s/3600)+'h '+Math.round(s%3600/60)+'min'}
-function repetir(){const ls=(S.lines||[]).filter(l=>l.connected)
- V().innerHTML=`<h1>🔁 Mensagem repetida no grupo</h1><p class="sub">O robô manda sozinho, a cada tempo que você escolher (mínimo 40 segundos), 1 ou 2 mensagens em um ou vários grupos.</p>
+const rpUnit=s=>s%3600===0?[s/3600,3600]:s%60===0?[s/60,60]:[s,1]
+const rpWa=t=>esc(t).replace(/\*([^*\n]+)\*/g,'<b>$1</b>').replace(/_([^_\n]+)_/g,'<i>$1</i>').replace(/(https?:\/\/\S+)/g,'<span style="color:#53bdeb;text-decoration:underline;word-break:break-all">$1</span>')
+function repetir(){const ls=(S.lines||[]).filter(l=>l.connected),e=RP.edit||{},px=e.pix||{},pv=e.pv||{},hr=e.hours||{},[uv,uu]=rpUnit(e.every||600),pixMain=C?.pix?.key
+ V().innerHTML=`<h1>🛍️ Modo Loja</h1><p class="sub">Anúncio automático nos grupos: foto do produto, preço, QR Code Pix e botão para chamar no PV com mensagem pronta. Você escolhe de quanto em quanto tempo e quantas vezes.</p>
  <div id="rplist"></div>
- <div class="card"><b>➕ Nova repetição</b>
-  <label class="f">Número que envia</label><select id="rpn">${ls.map(l=>`<option value="${esc(l.id)}" ${l.id===RP.line?'selected':''}>${esc(l.name)} ${l.me?.id?'(+'+esc(String(l.me.id).split(/[:@]/)[0])+')':''}</option>`).join('')||'<option value="">Nenhum número conectado</option>'}</select>
-  <div class="row" style="gap:8px;align-items:center"><label class="f grow">Grupos <small class="mut" id="rpgc"></small></label><button class="btn sm ghost" id="rpga">☑️ Todos</button><button class="btn sm ghost" id="rpgl">🔄</button></div>
-  <input id="rpgf" placeholder="🔎 Buscar grupo" style="margin-bottom:6px"><div id="rpg" style="max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:6px 10px"><p class="mut">Carregando…</p></div>
-  <label class="f">A cada</label><div class="row" style="gap:8px"><input id="rpv" type="number" min="1" value="5" style="width:100px"><select id="rpu" style="width:auto"><option value="1">segundos</option><option value="60" selected>minutos</option><option value="3600">horas</option></select></div>
-  <p class="mut" style="font-size:12px">Mínimo 40 segundos.</p>
-  <label class="f">Mensagem 1</label><textarea id="rpm1" rows="4" placeholder="Ex: 🔥 Promoção do dia! Chame no privado."></textarea>
-  <label class="f">Mensagem 2 <small class="mut">(opcional)</small></label><textarea id="rpm2" rows="3" placeholder="Deixe vazio para mandar só 1 mensagem"></textarea>
-  <label class="f">Com 2 mensagens</label><select id="rpmo"><option value="ambas">Mandar as duas toda vez</option><option value="alternar">Alternar: uma de cada vez</option></select>
-  <label class="sw" style="display:flex;margin:12px 0"><input type="checkbox" id="rpnow" checked><i></i><span>Mandar a primeira agora</span></label>
-  <p class="mut" style="font-size:12px">Variáveis: {saudacao} = Bom dia/Boa tarde/Boa noite · {nome} = nome do grupo · {Oi|Olá} = sorteia uma.</p>
-  <button class="btn" id="rps" style="width:100%">🔁 Começar a repetir</button></div>`
+ <div class="card" id="rpform"><div class="row"><b class="grow">${RP.edit?'✏️ Editar anúncio':'➕ Novo anúncio'}</b>${RP.edit?'<button class="btn sm ghost" id="rpx">Cancelar</button>':''}</div>
+  <label class="f">Nome do anúncio <small class="mut">(só para você)</small></label><input id="rpti" value="${esc(e.title||'')}" placeholder="Ex: Promoção de sábado">
+  <label class="f">📸 Foto do produto <small class="mut">(opcional)</small></label>
+  <div class="row" style="gap:10px;align-items:center"><div id="rpimgv" style="width:84px;height:84px;border-radius:12px;background:var(--bg);display:grid;place-items:center;overflow:hidden;flex:none">🖼️</div>
+   <div class="grow"><label class="btn sm ghost">📤 Escolher foto<input type="file" id="rpimg" accept="image/*" hidden></label> <button class="btn sm ghost" id="rpimgx">🗑️</button><p class="mut" style="font-size:12px;margin:4px 0 0">A mensagem 1 vai como legenda da foto.</p></div></div>
+  <label class="f">💬 Mensagem 1</label><textarea id="rpm1" rows="5" placeholder="🔥 *PROMOÇÃO* 🔥&#10;Camiseta oversized&#10;De R$ 89 por *R$ 59*&#10;Tamanhos P ao GG">${esc(e.msgs?.[0]||'')}</textarea>
+  <label class="f">Mensagem 2 <small class="mut">(opcional)</small></label><textarea id="rpm2" rows="2" placeholder="Deixe vazio para mandar só 1">${esc(e.msgs?.[1]||'')}</textarea>
+  <select id="rpmo" style="margin-top:6px"><option value="ambas">Com 2 mensagens: mandar as duas toda vez</option><option value="alternar" ${e.mode==='alternar'?'selected':''}>Com 2 mensagens: alternar (uma de cada vez)</option></select>
+  <p class="mut" style="font-size:12px">*negrito* · _itálico_ · {saudacao} = Bom dia/Boa tarde/Boa noite · {nome} = nome do grupo · {Oi|Olá} = sorteia</p>
+
+  <div class="card" style="background:var(--bg);margin:12px 0 0"><label class="sw" style="display:flex"><input type="checkbox" id="rppx" ${px.on?'checked':''}><i></i><span><b>💠 Mandar QR Code Pix</b><br><small class="mut">Vai a imagem do QR + o código copia e cola</small></span></label>
+   <div id="rppxb" style="display:${px.on?'block':'none'}">
+    <label class="f">Valor <small class="mut">(vazio = a pessoa digita)</small></label><input id="rppxv" inputmode="decimal" value="${px.amount?String(px.amount).replace('.',','):''}" placeholder="Ex: 59,90">
+    <label class="f">Descrição <small class="mut">(opcional)</small></label><input id="rppxd" value="${esc(px.desc||'')}" maxlength="40" placeholder="Ex: Camiseta oversized">
+    <label class="sw" style="display:flex;margin:10px 0"><input type="checkbox" id="rppxo" ${px.own||!pixMain?'checked':''}><i></i><span>Usar outra chave${pixMain?` <small class="mut">(senão usa a do painel: ${esc(pixMain)})</small>`:''}</span></label>
+    <div id="rppxk" style="display:${px.own||!pixMain?'block':'none'}"><label class="f">Chave Pix</label><input id="rppxkk" value="${esc(px.key||'')}" placeholder="CPF, CNPJ, celular, e-mail ou aleatória">
+     <div class="row" style="gap:8px"><div class="grow"><label class="f">Nome de quem recebe</label><input id="rppxn" maxlength="25" value="${esc(px.name||'')}" placeholder="Ex: Maria Souza"></div><div class="grow"><label class="f">Cidade</label><input id="rppxc" maxlength="15" value="${esc(px.city||'')}" placeholder="Ex: Rio de Janeiro"></div></div></div></div></div>
+
+  <div class="card" style="background:var(--bg);margin:12px 0 0"><label class="sw" style="display:flex"><input type="checkbox" id="rppv" ${pv.on?'checked':''}><i></i><span><b>👉 Link "Chame no PV" (wa.me)</b><br><small class="mut">Quem toca abre seu WhatsApp com a mensagem já escrita</small></span></label>
+   <div id="rppvb" style="display:${pv.on?'block':'none'}">
+    <label class="f">Número que recebe <small class="mut">(vazio = o do robô)</small></label><input id="rppvp" inputmode="numeric" value="${esc(pv.phone||'')}" placeholder="Ex: 5511999998888">
+    <label class="f">Mensagem pronta</label><input id="rppvt" value="${esc(pv.text||'')}" placeholder="Olá! Vi o anúncio no grupo e quero saber mais 😊">
+    <label class="f">Texto antes do link</label><input id="rppvl" value="${esc(pv.label||'')}" placeholder="👉 Chame no PV:"></div></div>
+
+  <label class="f" style="margin-top:12px">👥 Grupos <small class="mut" id="rpgc"></small></label>
+  <div class="row" style="gap:8px"><select id="rpn" class="grow">${ls.map(l=>`<option value="${esc(l.id)}" ${l.id===(e.line||RP.line)?'selected':''}>Enviar por: ${esc(l.name)} ${l.me?.id?'(+'+esc(String(l.me.id).split(/[:@]/)[0])+')':''}</option>`).join('')||'<option value="">Nenhum número conectado</option>'}</select><button class="btn sm ghost" id="rpga">☑️ Todos</button><button class="btn sm ghost" id="rpgl">🔄</button></div>
+  <input id="rpgf" placeholder="🔎 Buscar grupo" style="margin:6px 0"><div id="rpg" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:6px 10px"><p class="mut">Carregando…</p></div>
+
+  <label class="f" style="margin-top:12px">⏱️ Mandar a cada</label><div class="row" style="gap:8px"><input id="rpv" type="number" min="1" value="${uv}" style="width:100px"><select id="rpu" style="width:auto"><option value="1" ${uu===1?'selected':''}>segundos</option><option value="60" ${uu===60?'selected':''}>minutos</option><option value="3600" ${uu===3600?'selected':''}>horas</option></select></div>
+  <label class="f">🔢 Quantas vezes <small class="mut">(0 = sem parar)</small></label><input id="rpmx" type="number" min="0" value="${e.maxTimes||0}" style="width:120px">
+  <label class="sw" style="display:flex;margin:12px 0 4px"><input type="checkbox" id="rphr" ${hr.on?'checked':''}><i></i><span>🕗 Só no horário da loja</span></label>
+  <div class="row" id="rphrb" style="gap:8px;align-items:center;display:${hr.on?'flex':'none'}"><span class="mut">das</span><input id="rphf" type="number" min="0" max="23" value="${hr.from??8}" style="width:80px"><span class="mut">até</span><input id="rpht" type="number" min="0" max="24" value="${hr.to??22}" style="width:80px"><span class="mut">h</span></div>
+  <label class="sw" style="display:flex;margin:10px 0"><input type="checkbox" id="rpdp" ${e.deletePrev?'checked':''}><i></i><span>🧹 Apagar o anúncio anterior antes de mandar o novo <small class="mut">(grupo fica limpo)</small></span></label>
+  <label class="sw" style="display:flex;margin:10px 0"><input type="checkbox" id="rpma" ${e.mentionAll?'checked':''}><i></i><span>📢 Marcar todos do grupo sem aparecer <small class="mut">(todo mundo recebe notificação)</small></span></label>
+  ${RP.edit?'':`<label class="sw" style="display:flex;margin:10px 0"><input type="checkbox" id="rpnow" checked><i></i><span>Mandar o primeiro agora</span></label>`}
+  <div class="row" style="gap:8px;margin-top:8px"><button class="btn ghost grow" id="rppr">👀 Prévia</button><button class="btn grow" id="rps">${RP.edit?'💾 Salvar':'🚀 Começar'}</button></div><div id="rppv0"></div></div>`
+ const sel=e.groups?new Set(e.groups.map(g=>g.id)):new Set()
  const cnt=()=>{const n=document.querySelectorAll('[data-rg]:checked').length;$('#rpgc').textContent=n?`(${n} marcado${n>1?'s':''})`:''}
  const loadG=async()=>{const box=$('#rpg');box.innerHTML='<p class="mut">Carregando…</p>';try{const r=await api('/api/broadcast/groups?line='+encodeURIComponent($('#rpn').value||'main'));RP.groups=r.groups
-  box.innerHTML=r.groups.length?r.groups.map((g,i)=>`<label class="sw" style="display:flex;margin:6px 0" data-nm="${esc((g.nome||'').toLowerCase())}"><input type="checkbox" data-rg="${i}"><i></i><span>${esc(g.nome||g.id)} <small class="mut">${g.membros} membros${g.anuncio?' · 🔒 só admins':''}</small></span></label>`).join(''):'<p class="mut">O robô não está em nenhum grupo.</p>'
-  box.querySelectorAll('[data-rg]').forEach(c=>c.onchange=cnt);cnt()}catch(e){box.innerHTML='<p class="mut">'+esc(e.message)+'</p>'}}
- $('#rpgf').oninput=e=>{const q=e.target.value.toLowerCase().trim();document.querySelectorAll('#rpg [data-nm]').forEach(l=>l.style.display=!q||l.dataset.nm.includes(q)?'flex':'none')}
+  box.innerHTML=r.groups.length?r.groups.map((g,i)=>`<label class="sw" style="display:flex;margin:6px 0" data-nm="${esc((g.nome||'').toLowerCase())}"><input type="checkbox" data-rg="${i}" ${sel.has(g.id)?'checked':''}><i></i><span>${esc(g.nome||g.id)} <small class="mut">${g.membros} membros${g.anuncio?' · 🔒 só admins':''}</small></span></label>`).join(''):'<p class="mut">O robô não está em nenhum grupo.</p>'
+  box.querySelectorAll('[data-rg]').forEach(c=>c.onchange=cnt);cnt()}catch(err){box.innerHTML='<p class="mut">'+esc(err.message)+'</p>'}}
+ $('#rpgf').oninput=ev=>{const q=ev.target.value.toLowerCase().trim();document.querySelectorAll('#rpg [data-nm]').forEach(l=>l.style.display=!q||l.dataset.nm.includes(q)?'flex':'none')}
  $('#rpga').onclick=()=>{const vis=[...document.querySelectorAll('#rpg [data-nm]')].filter(l=>l.style.display!=='none').map(l=>l.querySelector('input'));const all=vis.every(c=>c.checked);vis.forEach(c=>c.checked=!all);cnt()}
- $('#rpgl').onclick=loadG;$('#rpn').onchange=e=>{RP.line=e.target.value;loadG()}
+ $('#rpgl').onclick=loadG;$('#rpn').onchange=ev=>{RP.line=ev.target.value;loadG()}
  if(ls.length)loadG()
- $('#rps').onclick=async()=>{const gs=[...document.querySelectorAll('[data-rg]:checked')].map(c=>{const g=RP.groups[+c.dataset.rg];return{id:g.id,name:g.nome}}),every=Math.round(+$('#rpv').value*+$('#rpu').value),msgs=[$('#rpm1').value,$('#rpm2').value].map(x=>x.trim()).filter(Boolean)
-  if(!gs.length)return toast('Marque pelo menos 1 grupo');if(!(every>=40))return toast('Mínimo 40 segundos');if(!msgs.length)return toast('Escreva a mensagem')
-  try{await api('/api/repeat/add',{line:$('#rpn').value||'main',groups:gs,every,msgs,mode:$('#rpmo').value,now:$('#rpnow').checked});toast('Repetição criada ✅');$('#rpm1').value='';$('#rpm2').value='';document.querySelectorAll('[data-rg]').forEach(c=>c.checked=false);cnt();rpPoll()}catch(e){toast(e.message)}}
+ const tg=(c,b,d='block')=>{$(c).onchange=()=>{$(b).style.display=$(c).checked?d:'none'}};tg('#rppx','#rppxb');tg('#rppv','#rppvb');tg('#rppxo','#rppxk');tg('#rphr','#rphrb','flex')
+ const showImg=()=>{$('#rpimgv').innerHTML=RP.imgData?`<img src="${RP.imgData}" style="width:100%;height:100%;object-fit:cover">`:'🖼️'}
+ RP.img=e.imageId||'';RP.imgData='';showImg();if(RP.img)api('/api/repeat/image?id='+RP.img).then(r=>{RP.imgData=r.data;showImg()}).catch(()=>{})
+ $('#rpimg').onchange=async ev=>{const f=ev.target.files[0];if(!f)return;$('#rpimgv').innerHTML='⏳';try{const data=await new Promise((ok,bad)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=bad;r.readAsDataURL(f)});const r=await api('/api/repeat/image',{data});RP.img=r.id;RP.imgData=data;showImg();toast(`Foto pronta (${r.kb} KB)`)}catch(err){toast(err.message);showImg()}}
+ $('#rpimgx').onclick=()=>{RP.img='';RP.imgData='';showImg()}
+ if($('#rpx'))$('#rpx').onclick=()=>{RP.edit=null;repetir()}
+ const form=()=>({title:$('#rpti').value,line:$('#rpn').value||'main',groups:[...document.querySelectorAll('[data-rg]:checked')].map(c=>{const g=RP.groups[+c.dataset.rg];return{id:g.id,name:g.nome}}),
+  every:Math.round(+$('#rpv').value*+$('#rpu').value),msgs:[$('#rpm1').value,$('#rpm2').value].map(x=>x.trim()).filter(Boolean),mode:$('#rpmo').value,imageId:RP.img,
+  pix:{on:$('#rppx').checked,own:$('#rppxo').checked,key:$('#rppxkk').value,name:$('#rppxn').value,city:$('#rppxc').value,amount:$('#rppxv').value,desc:$('#rppxd').value},
+  pv:{on:$('#rppv').checked,phone:$('#rppvp').value,text:$('#rppvt').value,label:$('#rppvl').value},maxTimes:+$('#rpmx').value||0,
+  hours:{on:$('#rphr').checked,from:+$('#rphf').value,to:+$('#rpht').value},deletePrev:$('#rpdp').checked,mentionAll:$('#rpma').checked,now:$('#rpnow')?.checked})
+ $('#rppr').onclick=async()=>{const f=form();try{const r=await api('/api/repeat/preview',{...f,groupName:f.groups[0]?.name});
+  $('#rppv0').innerHTML=`<div style="background:#0b141a;border-radius:14px;padding:12px;margin-top:10px">${r.msgs.map((m,i)=>`<div style="background:#005c4b;color:#e9edef;border-radius:10px;padding:8px 10px;margin:0 0 8px auto;max-width:88%;white-space:pre-wrap;font-size:14px">${i===0&&RP.imgData?`<img src="${RP.imgData}" style="width:100%;border-radius:8px;margin-bottom:6px">`:''}${rpWa(m)}</div>`).join('')||(RP.imgData?`<div style="background:#005c4b;border-radius:10px;padding:6px;margin-left:auto;max-width:88%"><img src="${RP.imgData}" style="width:100%;border-radius:8px"></div>`:'')}
+  ${r.pix?`<div style="background:#005c4b;color:#e9edef;border-radius:10px;padding:8px 10px;margin:0 0 8px auto;max-width:88%;font-size:14px"><div style="background:#fff;border-radius:8px;height:120px;display:grid;place-items:center;color:#000;margin-bottom:6px">▦ QR Code Pix</div>💠 <b>Pague com Pix</b>${r.pix.amount?`<br>💰 <b>R$ ${r.pix.amount.toFixed(2).replace('.',',')}</b>`:''}<br>🔑 ${esc(r.pix.key)}</div><div style="background:#005c4b;color:#e9edef;border-radius:10px;padding:8px 10px;margin-left:auto;max-width:88%;font-size:12px;word-break:break-all">${esc(r.pix.code)}</div>`:''}</div>`}catch(err){toast(err.message)}}
+ $('#rps').onclick=async()=>{const f=form()
+  if(!f.groups.length)return toast('Marque pelo menos 1 grupo');if(!(f.every>=40))return toast('Mínimo 40 segundos');if(!f.msgs.length&&!f.imageId)return toast('Escreva a mensagem ou coloque uma foto')
+  try{if(RP.edit){await api('/api/repeat/update',{id:RP.edit.id,...f});toast('Anúncio salvo ✅')}else{await api('/api/repeat/add',f);toast('Anúncio no ar ✅')}RP.edit=null;repetir()}catch(err){toast(err.message)}}
  rpPoll()}
 async function rpPoll(){clearTimeout(rpT);const el=$('#rplist');if(!el||tab!=='repetir')return;try{const r=await api('/api/repeat'),ts=r.tasks||[]
- el.innerHTML=ts.length?ts.map(t=>`<div class="card"><div class="row"><b class="grow">${t.on?'🟢':'⏸️'} ${(t.groups||[]).length>1?`${t.groups.length} grupos`:esc(t.groupName||t.group)}</b><span class="mut">a cada ${rpFmt(t.every)}</span></div>
-  ${(t.groups||[]).length>1?`<p class="mut" style="margin:6px 0;font-size:13px">👥 ${t.groups.map(g=>esc(g.name||g.id.split('@')[0])+((g.fails||0)>=3?' ⚠️':'')).join(' · ')}</p>`:''}
-  ${t.msgs.map((m,i)=>`<div style="white-space:pre-wrap;background:var(--bg);border-radius:12px;padding:10px;margin-top:8px;font-size:14px">${t.msgs.length>1?`<small class="mut">Mensagem ${i+1}${t.mode==='alternar'?' (alterna)':''}</small><br>`:''}${esc(m)}</div>`).join('')}
-  <p class="mut" style="margin:8px 0">✅ ${t.sent}x enviada${t.last?' · última '+new Date(t.last).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):''}${t.on?' · próxima em '+rpIn(t.next-Date.now()):''}</p>${t.err?`<p style="color:#f85149;margin:4px 0">❗ ${esc(t.err)}</p>`:''}
-  <div class="row" style="gap:8px;flex-wrap:wrap">${t.on?`<button class="btn sm ghost grow" data-r="off" data-id="${t.id}">⏸️ Pausar</button>`:`<button class="btn sm grow" data-r="on" data-id="${t.id}">▶️ Ligar</button>`}<button class="btn sm ghost grow" data-r="test" data-id="${t.id}">📤 Enviar agora</button><button class="btn sm ghost grow" data-r="edit" data-id="${t.id}">⏱️ Tempo</button><button class="btn sm ghost grow" data-r="del" data-id="${t.id}">🗑️</button></div></div>`).join(''):''
+ el.innerHTML=ts.length?ts.map(t=>`<div class="card"><div class="row"><b class="grow">${t.done?'✅':t.on?(t.waiting?'🌙':'🟢'):'⏸️'} ${esc(t.title||((t.groups||[]).length>1?`${t.groups.length} grupos`:t.groupName||t.group))}</b><span class="mut">a cada ${rpFmt(t.every)}</span></div>
+  <p class="mut" style="margin:6px 0;font-size:13px">👥 ${(t.groups||[]).map(g=>esc(g.name||g.id.split('@')[0])+((g.fails||0)>=3?' ⚠️':'')).join(' · ')}</p>
+  <div style="white-space:pre-wrap;background:var(--bg);border-radius:12px;padding:10px;font-size:14px;max-height:120px;overflow:hidden">${t.imageId?'📸 ':''}${esc((t.msgs||[])[0]||'(só foto)')}</div>
+  <p style="margin:8px 0 0;font-size:13px">${[t.pix?.on?`💠 Pix${t.pix.amount?' R$ '+t.pix.amount.toFixed(2).replace('.',','):''}`:'',t.pv?.on?'👉 link PV':'',t.hours?.on?`🕗 ${t.hours.from}h–${t.hours.to}h`:'',t.deletePrev?'🧹 apaga anterior':'',t.mentionAll?'📢 marca todos':'',t.msgs?.length>1?(t.mode==='alternar'?'🔀 alterna 2 msgs':'2 msgs'):''].filter(Boolean).join(' · ')}</p>
+  <p class="mut" style="margin:6px 0">✅ ${t.sent}${t.maxTimes?'/'+t.maxTimes:''} envio(s)${t.last?' · último '+new Date(t.last).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):''}${t.done?' · concluído':t.on?(t.waiting?' · fora do horário':' · próximo em '+rpIn(t.next-Date.now())):' · pausado'}</p>${t.err?`<p style="color:#f85149;margin:4px 0;font-size:13px">❗ ${esc(t.err)}</p>`:''}
+  <div class="row" style="gap:6px;flex-wrap:wrap">${t.on?`<button class="btn sm ghost grow" data-r="off" data-id="${t.id}">⏸️ Pausar</button>`:`<button class="btn sm grow" data-r="on" data-id="${t.id}">▶️ ${t.done?'Repetir de novo':'Ligar'}</button>`}<button class="btn sm ghost grow" data-r="test" data-id="${t.id}">📤 Enviar agora</button><button class="btn sm ghost grow" data-r="edit" data-id="${t.id}">✏️ Editar</button><button class="btn sm ghost" data-r="del" data-id="${t.id}">🗑️</button></div></div>`).join(''):''
  el.querySelectorAll('[data-r]').forEach(b=>b.onclick=async()=>{const id=b.dataset.id,a=b.dataset.r,t=ts.find(x=>x.id===id);try{
-  if(a==='del'){if(!confirm('Apagar esta repetição?'))return;await api('/api/repeat/remove',{id})}
-  else if(a==='test'){b.disabled=true;await api('/api/repeat/test',{id});toast('Enviada ✅')}
-  else if(a==='edit'){const v=prompt('A cada quanto tempo? Ex: 40s, 5m, 1h',rpFmt(t.every).replace(' ',''));if(!v)return;await api('/api/repeat/update',{id,every:v.replace(/\s/g,'')})}
+  if(a==='del'){if(!confirm('Apagar este anúncio?'))return;await api('/api/repeat/remove',{id})}
+  else if(a==='test'){b.disabled=true;b.textContent='⏳';const r=await api('/api/repeat/test',{id});toast(r.error?'⚠️ '+r.error:'Enviado ✅')}
+  else if(a==='edit'){RP.edit=t;repetir();$('#rpform').scrollIntoView({behavior:'smooth'});return}
   else await api('/api/repeat/update',{id,on:a==='on'})
-  rpPoll()}catch(e){toast(e.message);b.disabled=false}})
- if(ts.length)rpT=setTimeout(rpPoll,5000)}catch(e){rpT=setTimeout(rpPoll,8000)}}
+  rpPoll()}catch(err){toast(err.message);b.disabled=false}})
+ if(ts.length)rpT=setTimeout(rpPoll,5000)}catch(err){rpT=setTimeout(rpPoll,8000)}}
 // ------------------------------------------------------------------ ENVIO EM MASSA
 let MZ={text:localStorage.mzText||'{saudacao}, {primeiro_nome}! 👋\n\n',list:localStorage.mzList||'',line:'main',min:8,max:20},mzT=null
 const MZST={pending:'⏳',sent:'✅',failed:'⚠️',skipped:'🚫'},MZJ={running:'▶️ Enviando',paused:'⏸️ Pausado',done:'✅ Concluído',cancelled:'⛔ Cancelado'}

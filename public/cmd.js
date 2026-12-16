@@ -1,6 +1,8 @@
 'use strict'
 // Painel: varios numeros, pagina de Comandos (figurinhas, IA de imagem, voz) e laboratorio de teste.
 const pairCodes = {}
+let phDraft = {}; try { phDraft = JSON.parse(localStorage.arPh || '{}') } catch {}
+const pairAuto = {} // id -> ultimo pedido automatico (codigo expirou)
 const lineName = k => { const i = String(k).indexOf('~'); if (i < 0) return (S.lines || [])[0]?.name || 'Principal'; return (S.lines || []).find(l => l.id === k.slice(0, i))?.name || k.slice(0, i) }
 const stripLine = k => String(k).replace(/^[a-z0-9]+~/, '')
 
@@ -30,7 +32,7 @@ async function fileData(file) {
 }
 
 // ------------------------------------------------------------------ numeros (Inicio)
-function linesKey() { return JSON.stringify((S.lines || []).map(l => [l.id, l.state, l.enabled, l.name, (l.qr || '').length, pairCodes[l.id] || ''])) }
+function linesKey() { return JSON.stringify((S.lines || []).map(l => [l.id, l.state, l.enabled, l.name, l.pair || pairCodes[l.id] ? '' : (l.qr || '').length, pairCodes[l.id] || '', l.pair?.code, l.pair?.expired, l.pair?.accepted])) }
 function linesHtml() {
   const L = S.lines || [{ id: 'main', name: 'Principal', state: S.state, me: S.me, qr: S.qr, enabled: true }]
   let h = `<h2>Números de WhatsApp</h2>`
@@ -40,9 +42,15 @@ function linesHtml() {
       <div class="grow"><b>${esc(l.name)}</b><div class="mut">${on ? '+' + esc(num) + (l.enabled ? ' · respondendo' : ' · pausado') : l.state === 'qr' || l.state === 'logged_out' ? 'Falta conectar' : 'Conectando…'}</div></div>
       <button class="btn sec sm" data-lmenu="${l.id}">⋯</button></div>`
     if (!on) {
-      h += `<p class="mut" style="margin:10px 0 6px">No celular desse número: <b>WhatsApp → ⋮ → Aparelhos conectados → Conectar aparelho → Conectar com número de telefone</b>.</p>`
-      h += pairCodes[l.id] ? `<div class="code">${esc(pairCodes[l.id])}</div><button class="btn ghost" data-newc="${l.id}">Gerar outro código</button>`
-        : `<div class="row"><input data-ph="${l.id}" inputmode="numeric" placeholder="código do país + número (55..., 1...)" style="flex:1"><button class="btn" data-pair="${l.id}">Gerar código</button></div>`
+      const pc = l.pair && !l.pair.expired ? l.pair.code : (!l.pair && pairCodes[l.id]) || ''
+      if (l.pair?.accepted || l.state === 'pairing') h += `<div class="card center" style="margin-top:10px;background:var(--bg)"><div style="font-size:34px">✅</div><b>Código aceito no celular!</b><p class="mut">Finalizando a conexão… leva até 30 segundos.</p></div>`
+      else if (l.pair?.expired) h += `<div class="card center" style="margin-top:10px;background:var(--bg)"><b>⏳ O código anterior expirou</b><p class="mut">Gerando um novo para +${esc(l.pair.phone)}…</p></div>`
+      else if (pc) h += `<p class="mut" style="margin:10px 0 6px">1️⃣ No celular do número <b>+${esc(l.pair?.phone || phDraft[l.id] || '')}</b>: <b>WhatsApp → ⋮ (ou Configurações) → Aparelhos conectados → Conectar aparelho</b><br>2️⃣ Toque em <b>Conectar com número de telefone</b> (embaixo da câmera)<br>3️⃣ Digite este código:</p>
+        <div class="code" data-copy="${esc(pc)}" title="Toque para copiar" style="cursor:pointer">${esc(pc)}</div>
+        <p class="mut center" style="font-size:12.5px">Toque no código para copiar · vale por alguns minutos · <b>não gere outro</b> enquanto digita (o novo cancela este)</p>
+        <button class="btn ghost" data-newc="${l.id}" style="width:100%">Trocar número / gerar outro código</button>`
+      else h += `<p class="mut" style="margin:10px 0 6px">Digite o número do WhatsApp que vai virar robô (com 55 + DDD) e toque em <b>Gerar código</b>.</p>
+        <div class="row"><input data-ph="${l.id}" inputmode="numeric" autocomplete="tel" value="${esc(phDraft[l.id] || '')}" placeholder="Ex: 5511999998888" style="flex:1"><button class="btn" data-pair="${l.id}">Gerar código</button></div>`
       if (l.qr) h += `<details style="margin-top:8px"><summary class="mut">Ou ler QR Code (computador)</summary><div class="center"><img class="qr" src="${l.qr}"></div></details>`
     }
     h += `<div class="lmenu hide" id="lm_${l.id}"><div class="row" style="margin-top:10px">
@@ -55,13 +63,23 @@ function linesHtml() {
   return h
 }
 function wireLines(rerender) {
-  document.querySelectorAll('[data-pair]').forEach(b => b.onclick = async () => {
-    const id = b.dataset.pair, n = document.querySelector(`[data-ph="${id}"]`).value.replace(/\D/g, '')
-    if (n.length < 10) return toast('Use código do país + número. Ex: 5524999998888 (Brasil) ou 13055551234 (EUA)')
-    toast('Gerando código…')
-    try { pairCodes[id] = (await api('/api/pair', { phone: n, line: id })).code; rerender() } catch (e) { toast(e.message) }
+  const keepPh = () => { try { localStorage.arPh = JSON.stringify(phDraft) } catch {} }
+  document.querySelectorAll('[data-ph]').forEach(i => { i.oninput = () => { phDraft[i.dataset.ph] = i.value; keepPh() }; i.onkeydown = e => { if (e.key === 'Enter') document.querySelector(`[data-pair="${i.dataset.ph}"]`)?.click() } })
+  const ask = async (id, n, btn) => {
+    if (btn) { if (btn.disabled) return; btn.disabled = true; btn.textContent = '⏳ Gerando…' }
+    try { pairCodes[id] = (await api('/api/pair', { phone: n, line: id })).code; await refresh(); rerender() }
+    catch (e) { toast(e.message); if (btn) { btn.disabled = false; btn.textContent = 'Gerar código' } }
+  }
+  document.querySelectorAll('[data-pair]').forEach(b => b.onclick = () => {
+    const id = b.dataset.pair; let n = (document.querySelector(`[data-ph="${id}"]`)?.value || '').replace(/\D/g, '')
+    if (n.length >= 10 && n.length <= 11 && !n.startsWith('55') && /^[1-9]{2}9?\d{8}$/.test(n)) n = '55' + n // DDD + numero brasileiro sem o 55
+    if (n.length < 10) return toast('Use 55 + DDD + número. Ex: 5511999998888')
+    phDraft[id] = n; keepPh(); ask(id, n, b)
   })
-  document.querySelectorAll('[data-newc]').forEach(b => b.onclick = () => { delete pairCodes[b.dataset.newc]; rerender() })
+  // codigo expirou no servidor: pede outro sozinho (no maximo 1 a cada 20 s)
+  for (const l of S.lines || []) if (l.pair?.expired && !l.connected && Date.now() - (pairAuto[l.id] || 0) > 20_000) { pairAuto[l.id] = Date.now(); ask(l.id, l.pair.phone) }
+  document.querySelectorAll('[data-copy]').forEach(c => c.onclick = () => { navigator.clipboard?.writeText(c.dataset.copy.replace(/-/g, '')).then(() => toast('Código copiado ✅'), () => {}) })
+  document.querySelectorAll('[data-newc]').forEach(b => b.onclick = () => { delete pairCodes[b.dataset.newc]; const l = (S.lines || []).find(x => x.id === b.dataset.newc); if (l) l.pair = null; rerender() })
   document.querySelectorAll('[data-lmenu]').forEach(b => b.onclick = () => document.getElementById('lm_' + b.dataset.lmenu).classList.toggle('hide'))
   document.querySelectorAll('[data-lren]').forEach(b => b.onclick = async () => {
     const l = S.lines.find(x => x.id === b.dataset.lren); const n = window.prompt ? prompt('Nome deste número:', l.name) : null

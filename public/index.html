@@ -135,7 +135,7 @@ function home(){V().innerHTML=`<div id="hm"></div>`;paintHome(true)}
 let pairCode=''
 async function paintHome(first){const el=$('#hm');if(!el)return;const on=S.state==='open',t=S.today||{}
  const key=S.botEnabled+linesKey()
- if(!first&&el.dataset.st===key){$('#s1').textContent=t.received;$('#s2').textContent=t.sent;$('#s3').textContent=t.leads;return}
+ if(!first&&(el.dataset.st===key||document.activeElement?.dataset?.ph)){$('#s1').textContent=t.received;$('#s2').textContent=t.sent;$('#s3').textContent=t.leads;return}
  el.dataset.st=key
  const anyOn=(S.lines||[]).some(l=>l.connected)||on
  let h=`<div class="card hero center"><div style="font-size:46px">${anyOn?(S.botEnabled?'🤖':'😴'):'📱'}</div>

@@ -55,7 +55,7 @@ export class Lines {
   status() {
     return this.defs().map(d => {
       const wa = this.map.get(d.id)
-      return { id: d.id, name: d.name, enabled: d.enabled !== false, state: wa?.state || 'starting', connected: wa?.state === 'open', me: wa?.me || null, qr: wa?.qr || null }
+      return { id: d.id, name: d.name, enabled: d.enabled !== false, state: wa?.state || 'starting', connected: wa?.state === 'open', me: wa?.me || null, qr: wa?.qr || null, pair: wa?.pairInfo?.() || null }
     })
   }
 }

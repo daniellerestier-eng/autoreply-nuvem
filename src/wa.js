@@ -27,8 +27,18 @@ export class WhatsApp {
     this.connectedAt = 0
   }
 
+  /** reconecta depois de `ms` (cancelavel: pedir codigo reconecta na hora) */
+  schedule(ms) {
+    clearTimeout(this.restartTimer)
+    this.restartTimer = setTimeout(() => { this.restartTimer = null; this.start().catch(e => { this.log.warn('reconectar: ' + e.message); this.schedule(5000) }) }, ms)
+  }
   async start() {
+    clearTimeout(this.restartTimer); this.restartTimer = null
+    if (this.stopped) return
+    try { this.sock?.ev?.removeAllListeners?.(); this.sock?.end?.(undefined) } catch {}
     const { state, saveCreds } = await this.auth.load()
+    // codigo pedido mas nunca pareado: sem isso o socket novo tenta "logar" com o numero, toma 401 e apaga tudo
+    if (state.creds?.me && !state.creds.account) { delete state.creds.me; delete state.creds.pairingCode }
     let version
     try { version = (await fetchLatestBaileysVersion()).version } catch { /* usa a versao embutida */ }
     const logger = pino({ level: process.env.WA_LOG || 'silent' })
@@ -39,11 +49,12 @@ export class WhatsApp {
       markOnlineOnConnect: false, // o celular continua recebendo as notificacoes normalmente
       syncFullHistory: false,
       generateHighQualityLinkPreview: false,
+      qrTimeout: 60_000, // cada QR vive 60s (padrao 20s): sem login o socket dura ~6 min e o codigo de pareamento nao morre no meio
       getMessage: async key => this.storedMessage(key.id)
     })
-    this.sock = sock
+    this.sock = sock; this.creds = state.creds
     sock.ev.on('creds.update', saveCreds)
-    sock.ev.on('connection.update', u => this.onConnection(u))
+    sock.ev.on('connection.update', u => { if (sock === this.sock) this.onConnection(u) }) // socket antigo (substituido) nao mexe no estado
     sock.ev.on('messages.upsert', ({ messages, type }) => {
       for (const m of messages) {
         // 'append' = mensagem que VOCE mandou de outro aparelho (celular): so as recentes, para comandos do dono
@@ -57,15 +68,17 @@ export class WhatsApp {
   /** Desliga este numero de vez (removido do painel). */
   async stop() { this.stopped = true; try { this.sock?.end(undefined) } catch {} this.state = 'logged_out' }
 
-  async onConnection({ connection, lastDisconnect, qr }) {
+  async onConnection({ connection, lastDisconnect, qr, isNewLogin }) {
     if (this.stopped) return
     if (qr) {
+      if (this.state !== 'qr') this.qrAt = Date.now() // inicio deste socket sem login
       this.state = 'qr'; this.qrRaw = qr
       this.qr = await QRCode.toDataURL(qr, { margin: 1, width: 360 })
     }
-    if (connection === 'connecting' && this.state !== 'qr') this.state = 'connecting'
+    if (isNewLogin) { this.state = 'pairing'; this.pair && (this.pair.done = Date.now()); this.log.info('📲 Código aceito no celular: finalizando conexão…') }
+    if (connection === 'connecting' && !['qr', 'pairing'].includes(this.state)) this.state = 'connecting'
     if (connection === 'open') {
-      this.state = 'open'; this.qr = null; this.qrRaw = null; this.retries = 0; this.connectedAt = Date.now()
+      this.state = 'open'; this.qr = null; this.qrRaw = null; this.retries = 0; this.connectedAt = Date.now(); this.pair = null
       this.me = { id: jidNormalizedUser(this.sock.user?.id || ''), name: this.sock.user?.name || '' }
       this.log.info(`✅ WhatsApp conectado: ${this.me.id.split('@')[0]}`)
       try { this.onOpen?.(this.sock) } catch (e) { this.log.warn('onOpen: ' + e.message) }
@@ -77,12 +90,22 @@ export class WhatsApp {
         this.log.warn('WhatsApp desconectado pelo celular - conecte de novo')
         this.state = 'logged_out'; this.me = null
         await this.auth.clear()
-        await sleep(1500); return this.start()
+        this.pair = null; return this.schedule(1500)
+      }
+      // 515 = celular aceitou o codigo/QR: o WhatsApp pede para reconectar JA (esperar aqui fazia o celular desistir)
+      if (code === DisconnectReason.restartRequired) { this.state = 'pairing'; this.log.info('🔄 Reiniciando conexão após o pareamento'); return this.schedule(300) }
+      const unpaired = !this.creds?.account && !this.me
+      if (unpaired) { // sem login (QR expirou etc.): volta logo, sem espera crescente
+        this.state = 'connecting'
+        const p = this.pair
+        if (p && !p.done && Date.now() - p.at < 10 * 60_000) p.expired = true // codigo antigo morreu: o painel avisa e gera outro
+        this.log.info(`Aguardando conexão do WhatsApp (${code || this.lastError || 'QR expirou'})`)
+        return this.schedule(1000)
       }
       this.state = 'connecting'
       const wait = Math.min(60_000, 2000 * 2 ** Math.min(this.retries++, 5))
       this.log.warn(`Conexão caiu (${code || this.lastError}). Reconectando em ${Math.round(wait / 1000)}s`)
-      await sleep(wait); return this.start()
+      this.schedule(wait)
     }
   }
 
@@ -91,10 +114,30 @@ export class WhatsApp {
     const digits = String(phone).replace(/\D/g, '')
     if (digits.length < 10) throw new Error('Número inválido. Use código do país + número, ex: 5511912345678 (Brasil) ou 13055551234 (EUA)')
     if (this.state === 'open') throw new Error('Já está conectado')
-    if (!this.sock) throw new Error('Servidor iniciando, tente em alguns segundos')
-    for (let i = 0; i < 20 && this.state !== 'qr'; i++) await sleep(500)
-    const code = await this.sock.requestPairingCode(digits)
-    return code.match(/.{1,4}/g).join('-')
+    const p = this.pair
+    // clique duplo / painel aberto em 2 lugares: devolve o mesmo codigo (pedir outro invalida o anterior)
+    if (p && p.phone === digits && !p.expired && !p.done && p.sock === this.sock && Date.now() - p.at < 90_000) return p.code
+    if (this.pending) return this.pending
+    return (this.pending = (async () => {
+      // socket velho/quase expirando ou esperando reconectar: abre um novo na hora (codigo dura o socket inteiro, ~6 min)
+      if (this.state !== 'qr' || !this.qrAt || Date.now() - this.qrAt > 4 * 60_000) { this.qrAt = 0; await this.start() }
+      for (let i = 0; i < 40 && this.state !== 'qr'; i++) await sleep(500)
+      if (this.state !== 'qr') throw new Error('O WhatsApp não respondeu. Tente de novo em alguns segundos.')
+      let raw
+      for (let t = 0; ; t++) {
+        try { raw = await this.sock.requestPairingCode(digits); break } catch (e) { if (t >= 2) throw new Error('Não consegui gerar o código: ' + e.message); await sleep(1500) }
+      }
+      const code = raw.match(/.{1,4}/g).join('-')
+      this.pair = { phone: digits, code, at: Date.now(), sock: this.sock }
+      this.log.info(`🔑 Código de conexão gerado para +${digits}`)
+      return code
+    })().finally(() => { this.pending = null }))
+  }
+  /** estado do pareamento para o painel (sem o socket) */
+  pairInfo() {
+    const p = this.pair
+    if (!p || this.state === 'open') return null
+    return { phone: p.phone, code: p.code, at: p.at, expired: !!p.expired, accepted: !!p.done }
   }
 
   async logout() {

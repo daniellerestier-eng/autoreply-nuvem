@@ -10,11 +10,11 @@ export function addRepetir(add, c) {
     const id = String(a || '').trim().split(/\s+/)[0], ts = rp().list()
     if (/^(todas|tudo|all)$/i.test(id)) return ts
     if (id) return [rp().find(id)]
-    if (ts.length === 1) return ts
+    if (ts.length === 1 || (onlyOn != null && ts.length)) return onlyOn == null ? ts : ts.filter(t => t.on === onlyOn) // parar/ligar sem id = todos
     throw E('Diga qual: ' + (ts.length ? ts.filter(t => onlyOn == null || t.on === onlyOn).map(t => '*' + t.id + '*').join(', ') + ' ou *todas*' : 'nenhuma tarefa criada.'))
   }
 
-  add(['repetir', 'repetirmsg', 'agendar', 'automatico', 'loopmsg', 'loja', 'anunciar'], 'Modo Loja', 'Anúncio automático no grupo a cada X tempo (mín. 40s): foto, QR Code Pix, link pro PV, quantas vezes.', '/repetir 30m Promoção do dia! 🔥', async ctx => {
+  add(['repetir', 'repetirmsg', 'agendar', 'automatico', 'loopmsg', 'anunciar'], 'Modo Loja', 'Anúncio automático no grupo a cada X tempo (mín. 40s): foto, QR Code Pix, link pro PV, quantas vezes.', '/repetir 30m Promoção do dia! 🔥', async ctx => {
     let txt = String(ctx.text || '').replace(/^\s*[/!.#]\S+\s?/, '').trim()
     const tm = txt.match(/^(\d+(?:[.,]\d+)?\s*(?:h|m|s|min|seg)?(?:\s*\d+\s*(?:m|min|s|seg))?)(?=\s|$)/i)
     if (!tm) throw E(HELP)
@@ -52,16 +52,16 @@ export function addRepetir(add, c) {
     const ts = rp().list()
     await ctx.reply.text(ts.length ? `🔁 *Mensagens repetidas* (${ts.length})\n\n${ts.map(line).join('\n')}\n\n/repetirparar id · /repetirligar id · /repetirapagar id` : '🔁 Nenhuma mensagem repetida. Crie com */repetir* dentro do grupo.')
   }, { admin: true })
-  add(['repetirparar', 'pararrepetir', 'repetiroff'], 'Mensagem repetida', 'Pausa uma mensagem repetida (id ou "todas").', '/repetirparar abc123', async (ctx, a) => {
-    const ts = pick(a ?? String(ctx.text || '').replace(/^\s*[/!.#]\S+\s?/, ''), true); ts.forEach(t => rp().update(t.id, { on: false }))
-    await ctx.reply.text(`⏸️ Pausada(s): ${ts.map(t => t.id).join(', ')}`)
+  add(['repetirparar', 'pararrepetir', 'repetiroff', 'pausaranuncio', 'pausaranuncios', 'pararanuncios', 'lojapausar'], 'Mensagem repetida', 'Pausa uma mensagem repetida (id ou "todas").', '/repetirparar abc123', async (ctx, a) => {
+    const ts = pick(a || String(ctx.text || '').replace(/^\s*[/!.#]\S+\s?/, ''), true); ts.forEach(t => rp().update(t.id, { on: false }))
+    await ctx.reply.text(ts.length ? `⏸️ Pausado(s): ${ts.map(t => t.id).join(', ')}` : 'Nenhum anúncio ligado.')
   }, { admin: true })
-  add(['repetirligar', 'repetiron', 'continuarrepetir'], 'Mensagem repetida', 'Liga de novo uma mensagem repetida.', '/repetirligar abc123', async (ctx, a) => {
-    const ts = pick(a ?? String(ctx.text || '').replace(/^\s*[/!.#]\S+\s?/, ''), false); ts.forEach(t => rp().update(t.id, { on: true }))
+  add(['repetirligar', 'repetiron', 'continuarrepetir', 'ligaranuncios', 'lojaligar'], 'Mensagem repetida', 'Liga de novo uma mensagem repetida.', '/repetirligar abc123', async (ctx, a) => {
+    const ts = pick(a || String(ctx.text || '').replace(/^\s*[/!.#]\S+\s?/, ''), false); ts.forEach(t => rp().update(t.id, { on: true }))
     await ctx.reply.text(`🟢 Ligada(s): ${ts.map(t => t.id).join(', ')}`)
   }, { admin: true })
   add(['repetirapagar', 'apagarrepetir', 'repetirdel'], 'Mensagem repetida', 'Apaga uma mensagem repetida.', '/repetirapagar abc123', async (ctx, a) => {
-    const ts = pick(a ?? String(ctx.text || '').replace(/^\s*[/!.#]\S+\s?/, '')); ts.forEach(t => rp().remove(t.id))
+    const ts = pick(a || String(ctx.text || '').replace(/^\s*[/!.#]\S+\s?/, '')); ts.forEach(t => rp().remove(t.id))
     await ctx.reply.text(`🗑️ Apagada(s): ${ts.map(t => t.id).join(', ')}`)
   }, { admin: true })
 }

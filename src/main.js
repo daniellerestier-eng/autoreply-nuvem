@@ -15,6 +15,7 @@ import { Pix } from './pix.js'
 import { CallMusic } from './callmusic.js'
 import { Broadcast } from './broadcast.js'
 import { Repeat } from './repeat.js'
+import { Shop } from './shop.js'
 import { whisperFiles } from './media/whisper.js'
 import { createRequire } from 'node:module'
 const hasMod = m => { try { createRequire(import.meta.url).resolve(m); return true } catch { return false } }
@@ -23,7 +24,7 @@ import { startHttp } from './server.js'
 import { openKv } from './kv.js'
 import { makeMigrate, importInto } from './migrate.js'
 
-const VERSION = '3.13.0'
+const VERSION = '3.14.0'
 const DATA = path.resolve(process.env.DATA_DIR || './data')
 fs.mkdirSync(DATA, { recursive: true })
 const log = makeLog()
@@ -92,6 +93,8 @@ commands.pix = new Pix({ cfg, db, log,
 commands.pix.watch()
 commands.broadcast = new Broadcast({ db, lines, log })
 commands.repeat = new Repeat({ db, lines, log, cfg, kv, dataDir: DATA })
+commands.shop = new Shop({ db, log, lines, pix: commands.pix })
+commands.repeat.shop = commands.shop
 // musica na ligacao: o motor so sobe se estiver ligado (/ligacao on), a cada conexao do numero principal
 commands.callmusic = new CallMusic({ db, log, dataDir: DATA })
 commands.sockOf = () => (lines.get(cfg.data.callLine || 'main') || lines.main())?.sock

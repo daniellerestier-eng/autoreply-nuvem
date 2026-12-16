@@ -125,6 +125,7 @@ export class Pix {
     await this.send(p.chatKey, { text: this.fill(note || this.m.msgPaid, p) }).catch(e => this.log.warn('pix aviso: ' + e.message))
     if (this.m.notifyOwner && how === 'auto') await this.toOwner(`💰 *Pix recebido!* ${brl(p.amount)} – ${p.name || p.phone || ''}\nPedido #${p.id} ${p.desc ? '· ' + p.desc : ''}`)
     this.log.info(`💰 Pix #${p.id} pago (${how}) ${brl(p.amount)}`)
+    if (p.shop) await this.onPaid?.(p) // loja: entrega automatica
     return true
   }
   async reject(p, reason = '') {

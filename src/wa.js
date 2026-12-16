@@ -57,6 +57,7 @@ export class WhatsApp {
     sock.ev.on('creds.update', saveCreds)
     sock.ev.on('connection.update', u => { if (sock === this.sock) this.onConnection(u) }) // socket antigo (substituido) nao mexe no estado
     sock.ev.on('messages.upsert', ({ messages, type }) => {
+      for (const m of messages) this.logMsg(m)
       for (const m of messages) {
         // 'append' = mensagem que VOCE mandou de outro aparelho (celular): so as recentes, para comandos do dono
         if (type !== 'notify' && !(type === 'append' && m.key?.fromMe && Date.now() / 1000 - Number(m.messageTimestamp || 0) < 120)) continue
@@ -66,6 +67,36 @@ export class WhatsApp {
     sock.ev.on('messages.update', ups => { for (const u of ups) if (u.update?.pollUpdates) this.onPollUpdate(u).catch(e => this.log.error('voto: ' + e.message)) })
   }
 
+  /** ultimas mensagens de cada conversa (para o /limpa) */
+  logMsg(m) {
+    const jid = m?.key?.remoteJid, x = m?.message
+    if (!jid || !x || x.protocolMessage || x.reactionMessage || x.pollUpdateMessage || jid === 'status@broadcast') return
+    const L = (this.chatLog ||= new Map())
+    let a = L.get(jid); if (!a) { a = []; L.set(jid, a); if (L.size > 400) L.delete(L.keys().next().value) }
+    if (a.some(k => k.key.id === m.key.id)) return
+    a.push({ key: m.key, ts: Number(m.messageTimestamp || 0) || Math.floor(Date.now() / 1000) }); if (a.length > 300) a.shift()
+  }
+  /** apaga as ultimas n mensagens da conversa (para todos quando o WhatsApp deixa) */
+  async clean(jid, n, { group = false, skipId = '' } = {}) {
+    const a = (this.chatLog?.get(jid) || []).filter(k => k.key.id !== skipId)
+    const pick = a.slice(-n).reverse()
+    let admin = false
+    if (group) {
+      const meta = await this.sock.groupMetadata(jid).catch(() => null)
+      const me = [this.sock.user?.id, this.sock.user?.lid].map(x => String(x || '').split(/[:@]/)[0]).filter(Boolean)
+      admin = !!meta?.participants?.find(p => [p.id, p.lid, p.phoneNumber].some(x => me.includes(String(x || '').split(/[:@]/)[0])))?.admin
+    }
+    const r = { all: 0, me: 0, fail: 0, found: pick.length, admin }
+    for (const { key, ts } of pick) {
+      try {
+        if (key.fromMe || (group && admin)) { await this.sock.sendMessage(jid, { delete: key }); r.all++ }
+        else { await this.sock.chatModify({ deleteForMe: { deleteMedia: true, key, timestamp: ts } }, jid); r.me++ } // conversa: o WhatsApp so deixa apagar a mensagem do outro para voce
+      } catch { r.fail++ }
+      await sleep(250)
+    }
+    const del = new Set(pick.map(p => p.key.id)); this.chatLog.set(jid, (this.chatLog.get(jid) || []).filter(k => !del.has(k.key.id)))
+    return r
+  }
   /** Desliga este numero de vez (removido do painel). */
   async stop() { this.stopped = true; try { this.sock?.end(undefined) } catch {} this.state = 'logged_out' }
 
@@ -357,6 +388,7 @@ export class WhatsApp {
       media: md ? { ...md, download: () => this.dl(msg.message, msg.key) } : null,
       quoted: this.quotedOf(msg, jid),
       react: emoji => this.sock.sendMessage(jid, { react: { text: emoji, key: msg.key } }).catch(() => {}),
+      wa: this, msgKey: msg.key,
       deleteOriginal: () => this.sock.sendMessage(jid, { delete: msg.key }).catch(() => {}),
       sendTo: (to, t) => this.send(to, t),
       profilePic: who => this.sock.profilePictureUrl(who, 'image'),

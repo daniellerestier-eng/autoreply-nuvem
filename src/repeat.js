@@ -50,12 +50,12 @@ export class Repeat {
   save() { this.db.save?.() }
   list() { return this.st.tasks }
   find(id) { const t = this.st.tasks.find(x => x.id === String(id)); if (!t) throw new Error('Tarefa não encontrada.'); return t }
-  check({ every, msgs, image }) {
+  check({ every, msgs, image, shop }) {
     const sec = typeof every === 'number' ? Math.round(every) : parseEvery(every)
     if (!Number.isFinite(sec) || sec < MIN) throw new Error(`O intervalo mínimo é ${MIN} segundos.`)
     if (sec > 30 * 86400) throw new Error('Intervalo máximo: 30 dias.')
     const m = (Array.isArray(msgs) ? msgs : [msgs]).map(x => String(x || '').trim()).filter(Boolean).slice(0, 2)
-    if (!m.length && !image) throw new Error('Escreva a mensagem (ou coloque uma imagem).')
+    if (!m.length && !image && !shop) throw new Error('Escreva a mensagem (ou coloque uma imagem).')
     if (m.some(x => x.length > 4000)) throw new Error('Mensagem muito longa (máx. 4000 letras).')
     return { sec, m }
   }
@@ -74,6 +74,7 @@ export class Repeat {
     if ('deletePrev' in o) x.deletePrev = !!o.deletePrev
     if ('mentionAll' in o) x.mentionAll = !!o.mentionAll
     if ('title' in o) x.title = String(o.title || '').slice(0, 60)
+    if ('shop' in o) { const s = o.shop || {}; x.shop = s.on ? { on: true, from: Math.max(1, +s.from || 1), to: Math.max(0, +s.to || 0) } : null }
     return x
   }
   pixKey(p) {
@@ -89,17 +90,17 @@ export class Repeat {
     for (const g of raw) { const id = String((typeof g === 'string' ? g : g?.id) || '').trim(); if (GJ.test(id) && !seen.has(id)) { seen.add(id); groups.push({ id, name: String(g?.name || '').slice(0, 80) }) } }
     if (!groups.length) throw new Error('Escolha pelo menos um grupo.')
     if (groups.length > MAX_GROUPS) throw new Error(`Máximo de ${MAX_GROUPS} grupos por anúncio.`)
-    const { sec, m } = this.check({ every: o.every, msgs: o.msgs, image: o.imageId })
+    const { sec, m } = this.check({ every: o.every, msgs: o.msgs, image: o.imageId, shop: o.shop?.on })
     const t = { id: Math.random().toString(36).slice(2, 8), line: o.line || 'main', groups, every: sec, msgs: m,
       mode: o.mode === 'alternar' ? 'alternar' : 'ambas', on: true, idx: 0, sent: 0, fails: 0, err: '', created: Date.now(), last: 0, next: Date.now() + (o.now === false ? sec * 1000 : 3000),
-      maxTimes: 0, deletePrev: false, mentionAll: false, ...this.extras({ pix: null, pv: null, hours: null, imageId: '', ...o }) }
+      maxTimes: 0, deletePrev: false, mentionAll: false, ...this.extras({ pix: null, pv: null, hours: null, shop: null, imageId: '', ...o }) }
     norm(t); this.st.tasks.push(t); this.save()
     this.log.info(`🛍️ Anúncio criado: ${t.groupName} a cada ${fmtEvery(sec)}`)
     return t
   }
   update(id, o) {
     const t = this.find(id)
-    if (o.every != null || o.msgs != null || 'imageId' in o) { const { sec, m } = this.check({ every: o.every ?? t.every, msgs: o.msgs ?? t.msgs, image: 'imageId' in o ? o.imageId : t.imageId }); if (sec !== t.every || JSON.stringify(m) !== JSON.stringify(t.msgs)) t.idx = 0; t.every = sec; t.msgs = m }
+    if (o.every != null || o.msgs != null || 'imageId' in o) { const { sec, m } = this.check({ every: o.every ?? t.every, msgs: o.msgs ?? t.msgs, image: 'imageId' in o ? o.imageId : t.imageId, shop: 'shop' in o ? o.shop?.on : t.shop?.on }); if (sec !== t.every || JSON.stringify(m) !== JSON.stringify(t.msgs)) t.idx = 0; t.every = sec; t.msgs = m }
     if (Array.isArray(o.groups) && o.groups.length) { const g = o.groups.map(g => ({ id: String(g.id || g), name: String(g.name || '') })).filter(g => GJ.test(g.id)); if (g.length) t.groups = g.slice(0, MAX_GROUPS) }
     if (o.line) t.line = o.line
     if (o.mode) t.mode = o.mode === 'alternar' ? 'alternar' : 'ambas'
@@ -134,6 +135,10 @@ export class Repeat {
   /** texto final: mensagem + preco/Pix + link do PV */
   compose(t, text, last, ctx) {
     let s = render(text, ctx)
+    if (t.shop?.on && this.shop && (s.includes('{produtos}') || (t.first ?? true))) { // produtos da loja (linha X ate Y): no lugar de {produtos} ou embaixo da 1a mensagem
+      const cat = this.shop.catalog(t.shop.from, t.shop.to, ctx)
+      s = s.includes('{produtos}') ? s.split('{produtos}').join(cat) : [s, cat].filter(Boolean).join('\n\n')
+    }
     if (last && t.pv?.on) {
       const phone = t.pv.phone || String(this.lines.get(t.line)?.me?.id || '').split('@')[0]
       if (phone) s += `\n\n${t.pv.label || '👉 Chame no PV:'} ${waLink(phone, render(t.pv.text || 'Olá! Vi o anúncio no grupo e quero saber mais 😊', ctx))}`
@@ -142,13 +147,14 @@ export class Repeat {
   }
   /** previa do que vai no grupo (painel) */
   preview(o) {
-    const t = { msgs: (o.msgs || []).filter(Boolean), line: o.line || 'main', ...this.extras({ pix: null, pv: null, ...o }) }
+    const t = { msgs: (o.msgs || []).filter(Boolean), line: o.line || 'main', ...this.extras({ pix: null, pv: null, shop: null, ...o }) }
     const ctx = { nome: o.groupName || 'Grupo', numero: '' }
-    const out = t.msgs.map((m, i) => this.compose(t, m, i === t.msgs.length - 1, ctx))
+    const out = (t.msgs.length ? t.msgs : ['']).map((m, i) => this.compose({ ...t, first: i === 0 }, m, i === Math.max(0, t.msgs.length - 1), ctx)).filter(Boolean)
     let pix = null
     if (t.pix?.on) { const k = this.pixKey(t.pix); pix = { key: k.key, name: k.name, amount: t.pix.amount, code: brCode({ ...k, amount: t.pix.amount, desc: t.pix.desc }) } }
     return { msgs: out, pix }
   }
+  pauseAll(on = false) { let n = 0; for (const t of this.st.tasks) if (t.on !== !!on && !(on && t.done)) { this.update(t.id, { on: !!on }); n++ } return n }
   remove(id) { const t = this.find(id); this.st.tasks = this.st.tasks.filter(x => x !== t); this.save(); this.dropImage(t.imageId); return t }
   async test(id) { const t = this.find(id); await this.fire(t, true); this.save(); return t }
   /** manda para 1 grupo; retorna '' (ok) ou o motivo da falha */
@@ -163,10 +169,10 @@ export class Repeat {
     if (t.deletePrev && g.keys?.length) for (const k of g.keys) await wa.sock.sendMessage(g.id, { delete: k }).catch(() => {}) // apaga o anuncio anterior
     const keys = [], mentions = t.mentionAll ? (meta.participants || []).map(p => p.id).filter(Boolean) : undefined
     const ctx = { nome: g.name, numero: '' }, img = await this.image(t.imageId)
-    if (img && !list.length) list = ['']
+    if ((img || t.shop?.on) && !list.length) list = ['']
     for (const [i, m] of list.entries()) {
       if (i) await sleep(1500 + Math.random() * 2000)
-      const text = this.compose(t, m, i === list.length - 1, ctx)
+      const text = this.compose({ ...t, first: i === 0 }, m, i === list.length - 1, ctx)
       if (i === 0 && img) await send({ image: img, caption: text, ...(mentions ? { mentions } : {}) })
       else if (text) await send({ text, ...(mentions && i === 0 ? { mentions } : {}) })
     }
@@ -197,6 +203,7 @@ export class Repeat {
     let okN = 0
     for (const [i, g] of live.entries()) {
       if (i) await sleep(2500 + Math.random() * 3500) // varios grupos: um de cada vez, com intervalo
+      if (!manual && !t.on) break // pausado no meio do envio
       const e = await this.fireOne(wa, t, g, list).catch(e => g.err = String(e?.message || e).slice(0, 100))
       if (!e) okN++
     }
@@ -212,6 +219,7 @@ export class Repeat {
     const now = Date.now()
     for (const t of this.st.tasks) {
       if (!t.on || t.next > now || this.busy.has(t.id)) continue
+      if (this.cfg?.data?.botEnabled === false) { t.next = now + 30_000; t.waiting = 'robô pausado'; continue } // robo pausado no painel: anuncios param tambem
       if (t.hours?.on && !inHours(t.hours)) { t.next = now + 60_000; t.waiting = true; continue } // fora do horario: espera abrir
       t.waiting = false
       t.next = now + t.every * 1000 // agenda antes: envio lento nao acumula
